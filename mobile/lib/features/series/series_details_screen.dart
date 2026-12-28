@@ -1,13 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/theme/app_colors.dart';
 import 'package:reelgatha/core/constants/app_strings.dart';
+import 'package:reelgatha/core/widgets/cinematic_error_state.dart';
+import 'package:reelgatha/core/widgets/cinematic_loader.dart';
 import 'package:reelgatha/core/widgets/drama_poster_art.dart';
 import 'package:reelgatha/data/models/episode_model.dart';
 import 'package:reelgatha/data/models/series_model.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
+import 'package:reelgatha/domain/monetization/entitlement_evaluator.dart';
 import 'package:reelgatha/features/episodes/episode_list_screen.dart';
 import 'package:reelgatha/features/episodes/widgets/episode_tile.dart';
 import 'package:reelgatha/features/episodes/widgets/unlock_options_sheet.dart';
+import 'package:reelgatha/features/player/video_player_screen.dart';
 import 'package:reelgatha/features/series/widgets/monetization_info_card.dart';
 
 /// Displays complete details, synopsis, monetization guide, and episode preview for a drama series.
@@ -27,6 +31,8 @@ class SeriesDetailsScreen extends StatefulWidget {
 
 class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
   List<EpisodeModel> _previewEpisodes = const <EpisodeModel>[];
+  bool _isLoadingPreview = true;
+  String? _previewError;
 
   @override
   void initState() {
@@ -35,15 +41,28 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
   }
 
   Future<void> _loadFirstPagePreview() async {
-    final page = await widget.appState.repository.fetchEpisodesPage(
-      seriesId: widget.series.id,
-      page: 1,
-      pageSize: 6,
-    );
-    if (!mounted) return;
     setState(() {
-      _previewEpisodes = page.items;
+      _isLoadingPreview = true;
+      _previewError = null;
     });
+    try {
+      final page = await widget.appState.repository.fetchEpisodesPage(
+        seriesId: widget.series.id,
+        page: 1,
+        pageSize: 6,
+      );
+      if (!mounted) return;
+      setState(() {
+        _previewEpisodes = page.items;
+        _isLoadingPreview = false;
+      });
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _previewError = 'Unable to load episodes preview: $err';
+        _isLoadingPreview = false;
+      });
+    }
   }
 
   void _openAllEpisodes({int? highlightEpisodeNumber}) {
@@ -56,6 +75,61 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
         ),
       ),
     );
+  }
+
+  void _openEpisodePlayer(EpisodeModel episode, {int initialPos = 0}) {
+    final status = widget.appState.evaluateEpisodeEntitlement(
+      widget.series,
+      episode,
+    );
+    if (!EntitlementEvaluator.isUnlocked(status)) {
+      showUnlockOptionsSheet(
+        context,
+        series: widget.series,
+        episode: episode,
+      );
+      return;
+    }
+
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => VideoPlayerScreen(
+          series: widget.series,
+          initialEpisode: episode,
+          appState: widget.appState,
+          initialPositionSeconds: initialPos,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleWatchOrResume() async {
+    final progress = widget.appState.latestProgressForSeries(widget.series.id);
+    final targetEpNum = progress?.episodeNumber ?? 1;
+    final pageIndex = ((targetEpNum - 1) ~/ 15) + 1;
+
+    final page = await widget.appState.repository.fetchEpisodesPage(
+      seriesId: widget.series.id,
+      page: pageIndex,
+      pageSize: 15,
+    );
+    if (!mounted) return;
+
+    EpisodeModel? found;
+    for (final ep in page.items) {
+      if (ep.episodeNumber == targetEpNum) {
+        found = ep;
+        break;
+      }
+    }
+    if (found != null) {
+      _openEpisodePlayer(
+        found,
+        initialPos: progress?.progressSeconds ?? 0,
+      );
+    } else {
+      _openAllEpisodes(highlightEpisodeNumber: targetEpNum);
+    }
   }
 
   String _formatDate(DateTime date) {
@@ -84,6 +158,8 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
         final lang = widget.appState.languageCode;
         final title = widget.series.localizedTitle(lang);
         final inWatchlist = widget.appState.isInWatchlist(widget.series.id);
+        final progress =
+            widget.appState.latestProgressForSeries(widget.series.id);
 
         return Scaffold(
           body: CustomScrollView(
@@ -231,16 +307,33 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
                       children: [
                         Expanded(
                           child: ElevatedButton.icon(
-                            onPressed: () =>
-                                _openAllEpisodes(highlightEpisodeNumber: 1),
+                            onPressed: _handleWatchOrResume,
                             icon: const Icon(Icons.play_arrow_rounded),
-                            label: const Text('Watch Free Ep 1'),
+                            label: Text(
+                              progress != null
+                                  ? 'Resume Ep ${progress.episodeNumber}'
+                                  : 'Watch Free Ep 1',
+                            ),
                           ),
                         ),
                         const SizedBox(width: 12),
                         OutlinedButton.icon(
-                          onPressed: () =>
-                              widget.appState.toggleWatchlist(widget.series.id),
+                          onPressed: () {
+                            widget.appState.toggleWatchlist(widget.series.id);
+                            final savedNow = widget.appState.isInWatchlist(
+                              widget.series.id,
+                            );
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  savedNow
+                                      ? 'Added to My Watchlist'
+                                      : 'Removed from My Watchlist',
+                                ),
+                                duration: const Duration(seconds: 2),
+                              ),
+                            );
+                          },
                           icon: Icon(
                             inWatchlist
                                 ? Icons.bookmark_added_rounded
@@ -329,29 +422,24 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    for (final ep in _previewEpisodes)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: EpisodeTile(
-                          series: widget.series,
-                          episode: ep,
-                          onTap: () {
-                            if (ep.isFree) {
-                              showEpisodePreviewModal(
-                                context,
-                                series: widget.series,
-                                episode: ep,
-                              );
-                            } else {
-                              showUnlockOptionsSheet(
-                                context,
-                                series: widget.series,
-                                episode: ep,
-                              );
-                            }
-                          },
+                    if (_isLoadingPreview)
+                      const CinematicLoader(label: 'Loading preview...')
+                    else if (_previewError != null)
+                      CinematicErrorState(
+                        title: 'Preview Failed',
+                        message: _previewError!,
+                        onRetry: _loadFirstPagePreview,
+                      )
+                    else
+                      for (final ep in _previewEpisodes)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: EpisodeTile(
+                            series: widget.series,
+                            episode: ep,
+                            onTap: () => _openEpisodePlayer(ep),
+                          ),
                         ),
-                      ),
                   ]),
                 ),
               ),

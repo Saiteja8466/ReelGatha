@@ -1,16 +1,23 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reelgatha/core/constants/app_constants.dart';
+import 'package:reelgatha/core/storage/key_value_storage.dart';
+import 'package:reelgatha/data/models/account_models.dart';
 import 'package:reelgatha/data/models/episode_model.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
 
 void main() {
   group('SampleCatalogRepository & ReelGathaAppState', () {
     late SampleCatalogRepository repository;
+    late InMemoryKeyValueStorage storage;
     late ReelGathaAppState appState;
 
     setUp(() {
       repository = SampleCatalogRepository();
-      appState = ReelGathaAppState(repository: repository);
+      storage = InMemoryKeyValueStorage();
+      appState = ReelGathaAppState(
+        repository: repository,
+        storage: storage,
+      );
     });
 
     test('contains all 10 required drama categories', () {
@@ -38,7 +45,10 @@ void main() {
 
       for (final series in seriesList) {
         expect(series.totalEpisodes, inInclusiveRange(30, 40));
-        expect(series.freeEpisodesCount, equals(AppConstants.defaultFreeEpisodes));
+        expect(
+          series.freeEpisodesCount,
+          equals(AppConstants.defaultFreeEpisodes),
+        );
 
         final page1 = await repository.fetchEpisodesPage(
           seriesId: series.id,
@@ -59,7 +69,7 @@ void main() {
     });
 
     test('episode pagination never loads all episodes at once', () async {
-      const seriesId = 'series_hyderabad_heir'; // 38 episodes
+      const seriesId = 'series_hyderabad_heir';
 
       final page1 = await repository.fetchEpisodesPage(
         seriesId: seriesId,
@@ -111,10 +121,67 @@ void main() {
       expect(appState.filteredSeries.length, 1);
       expect(appState.filteredSeries.first.id, targetId);
 
-      // Selecting the same genre again resets to all series.
       appState.selectGenre('genre_romance');
       expect(appState.selectedGenreId, isNull);
       expect(appState.filteredSeries.length, repository.getAllSeries().length);
+    });
+
+    test('search filters across multi-language titles, genres, and audio', () {
+      final cipherResults = appState.searchSeries(query: 'Charminar');
+      expect(cipherResults.length, 1);
+      expect(cipherResults.first.id, 'series_clocktower_cipher');
+
+      // Telugu title search also resolves cleanly
+      final teluguTitleResults = appState.searchSeries(query: 'మాన్సూన్');
+      expect(teluguTitleResults.length, 1);
+      expect(teluguTitleResults.first.id, 'series_monsoon_contract');
+
+      final hindiAudioOnly = appState.searchSeries(languageFilter: 'hi');
+      expect(hindiAudioOnly, isNotEmpty);
+      expect(hindiAudioOnly.every((s) => s.languageCode == 'hi'), isTrue);
+    });
+
+    test('persists watchlist, watch history, settings, and tickets across hydration', () async {
+      appState.setLanguage('te');
+      appState.toggleWatchlist('series_courtroom_gold');
+      appState.recordWatchProgress(
+        seriesId: 'series_courtroom_gold',
+        episodeNumber: 3,
+        progressSeconds: 45,
+        durationSeconds: 100,
+      );
+      appState.updatePlaybackSettings(
+        const PlaybackSettingsModel(
+          autoPlayNextEpisode: false,
+          preferredQuality: '720p',
+          wifiOnlyStreaming: true,
+        ),
+      );
+      appState.submitSupportTicket(
+        category: 'playback',
+        subject: 'Buffering on 4G',
+        description: 'Testing adaptive bitrate switch behavior.',
+      );
+      appState.markAllNotificationsRead();
+
+      // Re-create state backed by the same storage and hydrate
+      final restored = ReelGathaAppState(
+        repository: repository,
+        storage: storage,
+        initialOnboardingComplete: false,
+      );
+      await restored.hydrate();
+
+      expect(restored.languageCode, 'te');
+      expect(restored.isInWatchlist('series_courtroom_gold'), isTrue);
+      expect(restored.watchHistory.first.seriesId, 'series_courtroom_gold');
+      expect(restored.watchHistory.first.episodeNumber, 3);
+      expect(restored.watchHistory.first.progressSeconds, 45);
+      expect(restored.playbackSettings.autoPlayNextEpisode, isFalse);
+      expect(restored.playbackSettings.preferredQuality, '720p');
+      expect(restored.playbackSettings.wifiOnlyStreaming, isTrue);
+      expect(restored.supportTickets.length, 1);
+      expect(restored.unreadNotificationCount, 0);
     });
   });
 }

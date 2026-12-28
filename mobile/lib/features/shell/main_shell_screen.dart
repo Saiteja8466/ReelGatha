@@ -1,27 +1,39 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/theme/app_colors.dart';
-import 'package:reelgatha/core/constants/app_constants.dart';
 import 'package:reelgatha/core/constants/app_strings.dart';
 import 'package:reelgatha/core/widgets/cinematic_empty_state.dart';
 import 'package:reelgatha/core/widgets/drama_poster_art.dart';
-import 'package:reelgatha/core/widgets/reelgatha_logo.dart';
 import 'package:reelgatha/data/models/series_model.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
+import 'package:reelgatha/features/feed/vertical_feed_screen.dart';
+import 'package:reelgatha/features/history/watch_history_screen.dart';
 import 'package:reelgatha/features/home/home_screen.dart';
+import 'package:reelgatha/features/profile/profile_screen.dart';
 import 'package:reelgatha/features/series/series_details_screen.dart';
 
-/// Root navigation shell hosting Home plus Phase 1 Categories, Watchlist, and Profile previews.
+/// Root 5-tab OTT navigation shell (Home, Reels Feed, Categories, Watchlist, Profile).
 class MainShellScreen extends StatefulWidget {
-  const MainShellScreen({super.key, required this.appState});
+  const MainShellScreen({
+    super.key,
+    required this.appState,
+    this.initialIndex = 0,
+  });
 
   final ReelGathaAppState appState;
+  final int initialIndex;
 
   @override
   State<MainShellScreen> createState() => _MainShellScreenState();
 }
 
 class _MainShellScreenState extends State<MainShellScreen> {
-  int _selectedIndex = 0;
+  late int _selectedIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedIndex = widget.initialIndex;
+  }
 
   void _openSeries(SeriesModel series) {
     Navigator.of(context).push(
@@ -41,19 +53,26 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
         final pages = <Widget>[
           HomeScreen(appState: widget.appState),
-          _CategoriesPreviewView(
+          VerticalFeedScreen(
+            appState: widget.appState,
+            isActiveTab: _selectedIndex == 1,
+          ),
+          _CategoriesGridView(
             appState: widget.appState,
             onBrowseGenreInHome: (genreId) {
               widget.appState.selectGenre(genreId);
               setState(() => _selectedIndex = 0);
             },
           ),
-          _WatchlistPreviewView(
+          _WatchlistView(
             appState: widget.appState,
             onSeriesTap: _openSeries,
             onExploreTap: () => setState(() => _selectedIndex = 0),
           ),
-          _ProfilePreviewView(appState: widget.appState),
+          ProfileScreen(
+            appState: widget.appState,
+            onOpenWatchlistTab: () => setState(() => _selectedIndex = 3),
+          ),
         ];
 
         return Scaffold(
@@ -67,6 +86,11 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 icon: const Icon(Icons.home_outlined),
                 selectedIcon: const Icon(Icons.home_rounded),
                 label: strings.homeTab,
+              ),
+              NavigationDestination(
+                icon: const Icon(Icons.play_circle_outline_rounded),
+                selectedIcon: const Icon(Icons.play_circle_fill_rounded),
+                label: strings.feedTab,
               ),
               NavigationDestination(
                 icon: const Icon(Icons.grid_view_outlined),
@@ -91,8 +115,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
   }
 }
 
-class _CategoriesPreviewView extends StatelessWidget {
-  const _CategoriesPreviewView({
+class _CategoriesGridView extends StatelessWidget {
+  const _CategoriesGridView({
     required this.appState,
     required this.onBrowseGenreInHome,
   });
@@ -107,52 +131,60 @@ class _CategoriesPreviewView extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Categories')),
-      body: GridView.builder(
-        padding: const EdgeInsets.all(16),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2,
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
-          childAspectRatio: 1.55,
-        ),
-        itemCount: genres.length,
-        itemBuilder: (context, index) {
-          final genre = genres[index];
-          final count =
-              allSeries.where((s) => s.genreId == genre.id).length;
-          return InkWell(
-            onTap: () => onBrowseGenreInHome(genre.id),
-            borderRadius: BorderRadius.circular(16),
-            child: Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppColors.charcoalCard,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final crossAxisCount = constraints.maxWidth >= 900
+              ? 4
+              : (constraints.maxWidth >= 600 ? 3 : 2);
+          return GridView.builder(
+            padding: const EdgeInsets.all(16),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: crossAxisCount,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              childAspectRatio: 1.55,
+            ),
+            itemCount: genres.length,
+            itemBuilder: (context, index) {
+              final genre = genres[index];
+              final count = allSeries
+                  .where((s) => s.genreId == genre.id)
+                  .length;
+              return InkWell(
+                onTap: () => onBrowseGenreInHome(genre.id),
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: genre.accentColor.withValues(alpha: 0.45),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Icon(genre.icon, color: genre.accentColor, size: 26),
-                  Column(
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.charcoalCard,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: genre.accentColor.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        genre.localizedName(appState.languageCode),
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      Text(
-                        '$count sample series',
-                        style: Theme.of(context).textTheme.bodySmall,
+                      Icon(genre.icon, color: genre.accentColor, size: 26),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            genre.localizedName(appState.languageCode),
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          Text(
+                            '$count sample series',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ],
-              ),
-            ),
+                ),
+              );
+            },
           );
         },
       ),
@@ -160,8 +192,8 @@ class _CategoriesPreviewView extends StatelessWidget {
   }
 }
 
-class _WatchlistPreviewView extends StatelessWidget {
-  const _WatchlistPreviewView({
+class _WatchlistView extends StatelessWidget {
+  const _WatchlistView({
     required this.appState,
     required this.onSeriesTap,
     required this.onExploreTap,
@@ -176,7 +208,22 @@ class _WatchlistPreviewView extends StatelessWidget {
     final saved = appState.watchlistSeries;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('My Watchlist')),
+      appBar: AppBar(
+        title: const Text('My Watchlist'),
+        actions: [
+          IconButton(
+            tooltip: 'Watch History',
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => WatchHistoryScreen(appState: appState),
+                ),
+              );
+            },
+            icon: const Icon(Icons.history_rounded),
+          ),
+        ],
+      ),
       body: saved.isEmpty
           ? CinematicEmptyState(
               icon: Icons.bookmark_border_rounded,
@@ -258,69 +305,6 @@ class _WatchlistPreviewView extends StatelessWidget {
                 );
               },
             ),
-    );
-  }
-}
-
-class _ProfilePreviewView extends StatelessWidget {
-  const _ProfilePreviewView({required this.appState});
-
-  final ReelGathaAppState appState;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Account & Settings Preview')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: AppColors.charcoalCard,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: AppColors.goldBorder),
-            ),
-            child: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ReelGathaWordmark(markSize: 40, showTagline: true),
-                SizedBox(height: 12),
-                Text(
-                  'Phase 1 Local Preview Mode',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.goldBright,
-                  ),
-                ),
-                SizedBox(height: 4),
-                Text(
-                  'Authentication, Supabase sync, Cloudflare Stream playback, and Google Play Billing connect in Phases 3–5.',
-                  style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 18),
-          Text(
-            'Language Preference',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final code in AppConstants.supportedLanguages)
-                ChoiceChip(
-                  label: Text(AppStrings.languageLabels[code] ?? code),
-                  selected: appState.languageCode == code,
-                  onSelected: (_) => appState.setLanguage(code),
-                ),
-            ],
-          ),
-        ],
-      ),
     );
   }
 }

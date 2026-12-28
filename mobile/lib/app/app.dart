@@ -21,11 +21,21 @@ class ReelGathaApp extends StatefulWidget {
 
 class _ReelGathaAppState extends State<ReelGathaApp> {
   late final ReelGathaAppState _appState;
+  late final bool _ownsAppState;
 
   @override
   void initState() {
     super.initState();
+    _ownsAppState = widget.appState == null;
     _appState = widget.appState ?? ReelGathaAppState();
+  }
+
+  @override
+  void dispose() {
+    if (_ownsAppState) {
+      _appState.dispose();
+    }
+    super.dispose();
   }
 
   @override

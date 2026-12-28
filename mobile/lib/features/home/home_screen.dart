@@ -3,17 +3,24 @@ import 'package:reelgatha/app/theme/app_colors.dart';
 import 'package:reelgatha/core/constants/app_strings.dart';
 import 'package:reelgatha/core/widgets/cinematic_empty_state.dart';
 import 'package:reelgatha/core/widgets/reelgatha_logo.dart';
+import 'package:reelgatha/data/models/episode_model.dart';
 import 'package:reelgatha/data/models/series_model.dart';
+import 'package:reelgatha/data/models/watch_progress_model.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
+import 'package:reelgatha/domain/monetization/entitlement_evaluator.dart';
 import 'package:reelgatha/features/episodes/episode_list_screen.dart';
+import 'package:reelgatha/features/episodes/widgets/unlock_options_sheet.dart';
 import 'package:reelgatha/features/home/widgets/category_chip_strip.dart';
 import 'package:reelgatha/features/home/widgets/continue_watching_rail.dart';
 import 'package:reelgatha/features/home/widgets/featured_banner_carousel.dart';
 import 'package:reelgatha/features/home/widgets/series_poster_rail.dart';
 import 'package:reelgatha/features/home/widgets/sponsored_placement_card.dart';
+import 'package:reelgatha/features/notifications/notifications_screen.dart';
+import 'package:reelgatha/features/player/video_player_screen.dart';
+import 'package:reelgatha/features/search/search_screen.dart';
 import 'package:reelgatha/features/series/series_details_screen.dart';
 
-/// Main ReelGatha Home Screen displaying featured dramas, rails, categories, and sponsored slots.
+/// Main ReelGatha Home Screen displaying featured dramas, rails, categories, search, and notifications.
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.appState});
 
@@ -28,17 +35,53 @@ class HomeScreen extends StatelessWidget {
     );
   }
 
-  void _openEpisodeList(
+  Future<void> _playEpisode(
     BuildContext context,
     SeriesModel series, {
-    int? highlightEpisodeNumber,
-  }) {
-    Navigator.of(context).push(
+    required int episodeNumber,
+    int initialPositionSeconds = 0,
+  }) async {
+    final pageIndex = ((episodeNumber - 1) ~/ 15) + 1;
+    final page = await appState.repository.fetchEpisodesPage(
+      seriesId: series.id,
+      page: pageIndex,
+      pageSize: 15,
+    );
+    if (!context.mounted) return;
+
+    EpisodeModel? target;
+    for (final ep in page.items) {
+      if (ep.episodeNumber == episodeNumber) {
+        target = ep;
+        break;
+      }
+    }
+    if (target == null) {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => EpisodeListScreen(
+            series: series,
+            appState: appState,
+            highlightEpisodeNumber: episodeNumber,
+          ),
+        ),
+      );
+      return;
+    }
+
+    final status = appState.evaluateEpisodeEntitlement(series, target);
+    if (!EntitlementEvaluator.isUnlocked(status)) {
+      showUnlockOptionsSheet(context, series: series, episode: target);
+      return;
+    }
+
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => EpisodeListScreen(
+        builder: (_) => VideoPlayerScreen(
           series: series,
+          initialEpisode: target!,
           appState: appState,
-          highlightEpisodeNumber: highlightEpisodeNumber,
+          initialPositionSeconds: initialPositionSeconds,
         ),
       ),
     );
@@ -101,7 +144,7 @@ class HomeScreen extends StatelessWidget {
         backgroundColor: AppColors.charcoalCard,
         title: const Text('Monetization & Ads Preview'),
         content: const Text(
-          'Phase 1 Preview Mode:\n\n'
+          'Preview Mode:\n\n'
           '• First 6 episodes of every series are free.\n'
           '• Rewarded ads unlock 1 episode permanently (up to 10/day resetting midnight IST).\n'
           '• Full series unlock intro price: ₹2 (one-time).\n'
@@ -131,13 +174,52 @@ class HomeScreen extends StatelessWidget {
         final trending = filtered.where((s) => s.isTrending).toList();
         final recentlyAdded = filtered.where((s) => s.isRecentlyAdded).toList();
         final recommended = filtered.where((s) => s.isRecommended).toList();
-        final continueWatching = appState.repository.getContinueWatching();
+        final continueWatching = appState.watchHistory;
+        final unreadCount = appState.unreadNotificationCount;
+
+        String? activeGenreName;
+        if (appState.selectedGenreId != null) {
+          for (final g in appState.repository.getGenres()) {
+            if (g.id == appState.selectedGenreId) {
+              activeGenreName = g.localizedName(appState.languageCode);
+              break;
+            }
+          }
+        }
 
         return Scaffold(
           appBar: AppBar(
             titleSpacing: 16,
             title: const ReelGathaWordmark(markSize: 32),
             actions: [
+              IconButton(
+                tooltip: 'Search dramas',
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SearchScreen(appState: appState),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.search_rounded),
+              ),
+              IconButton(
+                tooltip: 'Notifications',
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => NotificationsScreen(appState: appState),
+                    ),
+                  );
+                },
+                icon: Badge(
+                  isLabelVisible: unreadCount > 0,
+                  label: Text('$unreadCount'),
+                  backgroundColor: AppColors.goldBright,
+                  textColor: AppColors.obsidian,
+                  child: const Icon(Icons.notifications_outlined),
+                ),
+              ),
               TextButton.icon(
                 onPressed: () => _showLanguagePicker(context),
                 icon: const Icon(
@@ -153,7 +235,7 @@ class HomeScreen extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 4),
             ],
           ),
           body: CustomScrollView(
@@ -197,15 +279,18 @@ class HomeScreen extends StatelessWidget {
                 child: FeaturedBannerCarousel(
                   featuredSeries: featured,
                   languageCode: appState.languageCode,
-                  onWatchTap: (series) =>
-                      _openEpisodeList(context, series, highlightEpisodeNumber: 1),
+                  onWatchTap: (series) => _playEpisode(
+                    context,
+                    series,
+                    episodeNumber: 1,
+                  ),
                   onDetailsTap: (series) => _openSeriesDetails(context, series),
                 ),
               ),
 
               const SliverToBoxAdapter(child: SizedBox(height: 22)),
 
-              // Continue Watching
+              // Continue Watching (live synced from watch history)
               if (continueWatching.isNotEmpty) ...[
                 _SectionHeader(title: strings.continueWatching),
                 const SliverToBoxAdapter(child: SizedBox(height: 10)),
@@ -214,11 +299,14 @@ class HomeScreen extends StatelessWidget {
                     items: continueWatching,
                     seriesLookup: appState.repository.findSeriesById,
                     languageCode: appState.languageCode,
-                    onItemTap: (series, progress) => _openEpisodeList(
-                      context,
-                      series,
-                      highlightEpisodeNumber: progress.episodeNumber,
-                    ),
+                    onItemTap:
+                        (SeriesModel series, WatchProgressModel progress) =>
+                            _playEpisode(
+                              context,
+                              series,
+                              episodeNumber: progress.episodeNumber,
+                              initialPositionSeconds: progress.progressSeconds,
+                            ),
                   ),
                 ),
                 const SliverToBoxAdapter(child: SizedBox(height: 24)),
@@ -249,7 +337,17 @@ class HomeScreen extends StatelessWidget {
                   ),
                 )
               else if (appState.selectedGenreId != null) ...[
-                _SectionHeader(title: 'Matching Dramas (${filtered.length})'),
+                _SectionHeader(
+                  title:
+                      '${activeGenreName ?? "Filtered"} Dramas (${filtered.length})',
+                  trailing: TextButton(
+                    onPressed: () => appState.selectGenre(null),
+                    child: const Text(
+                      'Clear Filter',
+                      style: TextStyle(color: AppColors.goldBright),
+                    ),
+                  ),
+                ),
                 const SliverToBoxAdapter(child: SizedBox(height: 10)),
                 SliverToBoxAdapter(
                   child: SeriesPosterRail(
@@ -327,9 +425,10 @@ class HomeScreen extends StatelessWidget {
 }
 
 class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.title});
+  const _SectionHeader({required this.title, this.trailing});
 
   final String title;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -347,7 +446,10 @@ class _SectionHeader extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Text(title, style: Theme.of(context).textTheme.titleLarge),
+            Expanded(
+              child: Text(title, style: Theme.of(context).textTheme.titleLarge),
+            ),
+            ?trailing,
           ],
         ),
       ),

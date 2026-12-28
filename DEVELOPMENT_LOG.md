@@ -38,3 +38,33 @@
 - `flutter test`: All **6 tests passed** (4 unit tests in `catalog_repository_test.dart`, 2 widget/navigation tests in `widget_test.dart`).
 - `flutter build web`: `√ Built build\web` (Wasm dry run also succeeded) and verified HTTP 200 serving `index.html` and `main.dart.js`.
 - `flutter build apk --debug`: `√ Built build\app\outputs\flutter-apk\app-debug.apk`.
+
+## Entry 002 — Autonomous Audit, Self-Repair, Full 20-Screen Expansion & Backend Schema
+**Date:** 2026-12-29  
+
+### What Was Done
+1. **Safety Checkpoint:** Created Git tag `phase-1-baseline` on commit `5934b67`.
+2. **Full Technical Audit:** Audited Android, Web, Flutter state lifecycle, UI responsiveness, persistence, domain monetization rules, and security posture (`COMPLETE_AUDIT_REPORT.md` & `FEATURE_GAP_ANALYSIS.md`).
+3. **Bug Fixes (`BUG_FIX_LOG.md`):**
+   - Added `INTERNET`, `ACCESS_NETWORK_STATE`, and `usesCleartextTraffic="false"` to `AndroidManifest.xml`.
+   - Fixed Android cold-start white flash (`#09090B` `obsidian_bg` theme/drawable resources).
+   - Updated Web PWA `manifest.json` & `index.html` branding and dark load color.
+   - Added `dispose()` ownership guard for `ReelGathaAppState` in `app.dart`.
+   - Fixed `VideoPlayerScreen.dispose()` frame-lock `notifyListeners()` crash using post-frame callback.
+   - Fixed horizontal `LoginScreen` overflow (`Wrap`) and vertical `ContinueWatchingRail` overflow (`162px` height).
+   - Added responsive `FeaturedBannerCarousel` width fractions and `SeriesDetailsScreen` loading/error states.
+4. **Persistence & Domain Engine:**
+   - Added `shared_preferences: ^2.5.6` wrapped behind `KeyValueStorage` (`SharedPreferencesStorage` + `InMemoryKeyValueStorage`) persisting language, onboarding status, watchlist, watch history, playback settings, read notifications, preview user profile, and support tickets.
+   - Built pure-Dart `IstQuotaCalculator` (`Asia/Kolkata` midnight resets) & `EntitlementEvaluator`.
+   - Added `AuthRepository`, `VideoStreamRepository`, and `MonetizationRepository` contracts plus `.env.example` files.
+5. **All 20 Mobile OTT Screens Completed (Local/Contract Ready):**
+   - Added `OnboardingScreen`, `LoginScreen`, `RegisterScreen`, `VerticalFeedScreen`, `VideoPlayerScreen`, `SearchScreen`, `WatchHistoryScreen`, `NotificationsScreen`, `ProfileScreen`, `MembershipScreen`, `PurchaseHistoryScreen`, `PaymentStatusScreen`, `SettingsScreen`, and `HelpSupportScreen`.
+   - Upgraded `MainShellScreen` to 5 tabs (`Home`, `Reels`, `Categories`, `Watchlist`, `Profile`) and integrated live watch progress syncing across Home, Details, Episode List, History, and Player.
+6. **Supabase SQL Schema Foundation:**
+   - Created `supabase/migrations/202612290001_initial_schema.sql` covering all 15 PostgreSQL tables, indexes, triggers, 10 seeded genres, `get_remaining_ad_unlocks_ist`, and strict Row Level Security policies.
+
+### Verification Results
+- `flutter analyze`: `No issues found!`
+- `flutter test`: **13 / 13 tests passed** (`catalog_repository_test.dart`, `entitlement_evaluator_test.dart`, `widget_test.dart`).
+- `flutter build web`: `√ Built build\web` (HTTP 200 verified).
+- `flutter build apk --debug`: `√ Built build\app\outputs\flutter-apk\app-debug.apk` (`163,563,848` bytes).

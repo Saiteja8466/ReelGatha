@@ -4,6 +4,7 @@ import 'package:reelgatha/app/theme/app_colors.dart';
 import 'package:reelgatha/core/constants/app_strings.dart';
 import 'package:reelgatha/core/widgets/reelgatha_logo.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
+import 'package:reelgatha/features/onboarding/onboarding_screen.dart';
 import 'package:reelgatha/features/shell/main_shell_screen.dart';
 
 /// Animated brand splash screen featuring ReelGatha emblem and tagline.
@@ -49,10 +50,14 @@ class _SplashScreenState extends State<SplashScreen>
 
   void _goToHome() {
     if (!mounted) return;
+    final destination = widget.appState.hasCompletedOnboarding
+        ? MainShellScreen(appState: widget.appState)
+        : OnboardingScreen(appState: widget.appState);
+
     Navigator.of(context).pushReplacement(
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 420),
-        pageBuilder: (_, _, _) => MainShellScreen(appState: widget.appState),
+        pageBuilder: (_, _, _) => destination,
         transitionsBuilder: (_, animation, _, child) {
           return FadeTransition(opacity: animation, child: child);
         },

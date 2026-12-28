@@ -32,6 +32,11 @@ class AppStrings {
     'hi' => 'होम',
     _ => 'Home',
   };
+  String get feedTab => switch (languageCode) {
+    'te' => 'రీల్స్',
+    'hi' => 'रील्स',
+    _ => 'Reels',
+  };
   String get categoriesTab => switch (languageCode) {
     'te' => 'వర్గాలు',
     'hi' => 'श्रेणियाँ',

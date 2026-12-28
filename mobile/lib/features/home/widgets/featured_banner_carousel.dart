@@ -23,18 +23,28 @@ class FeaturedBannerCarousel extends StatefulWidget {
 }
 
 class _FeaturedBannerCarouselState extends State<FeaturedBannerCarousel> {
-  late final PageController _pageController;
+  PageController? _pageController;
+  double? _lastFraction;
   int _activeIndex = 0;
 
   @override
-  void initState() {
-    super.initState();
-    _pageController = PageController(viewportFraction: 0.92);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final width = MediaQuery.sizeOf(context).width;
+    final targetFraction = width >= 900 ? 0.56 : (width >= 600 ? 0.72 : 0.92);
+    if (_pageController == null || _lastFraction != targetFraction) {
+      _pageController?.dispose();
+      _pageController = PageController(
+        viewportFraction: targetFraction,
+        initialPage: _activeIndex,
+      );
+      _lastFraction = targetFraction;
+    }
   }
 
   @override
   void dispose() {
-    _pageController.dispose();
+    _pageController?.dispose();
     super.dispose();
   }
 

@@ -7,8 +7,10 @@ import 'package:reelgatha/core/widgets/cinematic_loader.dart';
 import 'package:reelgatha/data/models/episode_model.dart';
 import 'package:reelgatha/data/models/series_model.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
+import 'package:reelgatha/domain/monetization/entitlement_evaluator.dart';
 import 'package:reelgatha/features/episodes/widgets/episode_tile.dart';
 import 'package:reelgatha/features/episodes/widgets/unlock_options_sheet.dart';
+import 'package:reelgatha/features/player/video_player_screen.dart';
 
 /// Paginated episode list screen loading episodes in lazy batches (15 per page).
 class EpisodeListScreen extends StatefulWidget {
@@ -91,6 +93,14 @@ class _EpisodeListScreenState extends State<EpisodeListScreen> {
         _isInitialLoading = false;
         _isLoadingMore = false;
       });
+
+      final targetEp = widget.highlightEpisodeNumber;
+      if (isInitial &&
+          targetEp != null &&
+          targetEp > _episodes.length &&
+          _hasMore) {
+        await _loadNextPage();
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -222,11 +232,27 @@ class _EpisodeListScreenState extends State<EpisodeListScreen> {
                   isHighlighted:
                       widget.highlightEpisodeNumber == episode.episodeNumber,
                   onTap: () {
-                    if (episode.isFree) {
-                      showEpisodePreviewModal(
-                        context,
-                        series: widget.series,
-                        episode: episode,
+                    final status = widget.appState.evaluateEpisodeEntitlement(
+                      widget.series,
+                      episode,
+                    );
+                    if (EntitlementEvaluator.isUnlocked(status)) {
+                      final progress = widget.appState.latestProgressForSeries(
+                        widget.series.id,
+                      );
+                      final resumePos =
+                          progress?.episodeNumber == episode.episodeNumber
+                          ? progress!.progressSeconds
+                          : 0;
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => VideoPlayerScreen(
+                            series: widget.series,
+                            initialEpisode: episode,
+                            appState: widget.appState,
+                            initialPositionSeconds: resumePos,
+                          ),
+                        ),
                       );
                     } else {
                       showUnlockOptionsSheet(

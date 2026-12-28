@@ -1,11 +1,11 @@
 {
-    "name": "reelgatha",
-    "short_name": "reelgatha",
+    "name": "ReelGatha",
+    "short_name": "ReelGatha",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#09090B",
+    "theme_color": "#D4AF37",
+    "description": "Every Reel Has a Story. Indian vertical short-drama streaming platform.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
