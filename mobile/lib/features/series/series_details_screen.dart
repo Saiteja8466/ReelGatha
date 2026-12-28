@@ -1,0 +1,364 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:reelgatha/app/theme/app_colors.dart';
+import 'package:reelgatha/core/constants/app_strings.dart';
+import 'package:reelgatha/core/widgets/drama_poster_art.dart';
+import 'package:reelgatha/data/models/episode_model.dart';
+import 'package:reelgatha/data/models/series_model.dart';
+import 'package:reelgatha/data/repositories/catalog_repository.dart';
+import 'package:reelgatha/features/episodes/episode_list_screen.dart';
+import 'package:reelgatha/features/episodes/widgets/episode_tile.dart';
+import 'package:reelgatha/features/episodes/widgets/unlock_options_sheet.dart';
+import 'package:reelgatha/features/series/widgets/monetization_info_card.dart';
+
+/// Displays complete details, synopsis, monetization guide, and episode preview for a drama series.
+class SeriesDetailsScreen extends StatefulWidget {
+  const SeriesDetailsScreen({
+    super.key,
+    required this.series,
+    required this.appState,
+  });
+
+  final SeriesModel series;
+  final ReelGathaAppState appState;
+
+  @override
+  State<SeriesDetailsScreen> createState() => _SeriesDetailsScreenState();
+}
+
+class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
+  List<EpisodeModel> _previewEpisodes = const <EpisodeModel>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFirstPagePreview();
+  }
+
+  Future<void> _loadFirstPagePreview() async {
+    final page = await widget.appState.repository.fetchEpisodesPage(
+      seriesId: widget.series.id,
+      page: 1,
+      pageSize: 6,
+    );
+    if (!mounted) return;
+    setState(() {
+      _previewEpisodes = page.items;
+    });
+  }
+
+  void _openAllEpisodes({int? highlightEpisodeNumber}) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => EpisodeListScreen(
+          series: widget.series,
+          appState: widget.appState,
+          highlightEpisodeNumber: highlightEpisodeNumber,
+        ),
+      ),
+    );
+  }
+
+  String _formatDate(DateTime date) {
+    const months = <String>[
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    return '${date.day} ${months[date.month - 1]} ${date.year}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: widget.appState,
+      builder: (context, _) {
+        final lang = widget.appState.languageCode;
+        final title = widget.series.localizedTitle(lang);
+        final inWatchlist = widget.appState.isInWatchlist(widget.series.id);
+
+        return Scaffold(
+          body: CustomScrollView(
+            slivers: [
+              SliverAppBar(
+                expandedHeight: 300,
+                pinned: true,
+                backgroundColor: AppColors.obsidian,
+                flexibleSpace: FlexibleSpaceBar(
+                  background: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      DramaPosterArtwork(
+                        title: title,
+                        genre: widget.series.genreName,
+                        languageCode: widget.series.languageCode,
+                        primaryColor: widget.series.primaryColor,
+                        accentColor: widget.series.accentColor,
+                        motifSeed: widget.series.motifSeed,
+                        imageUrl: widget.series.bannerUrl,
+                        isBanner: true,
+                        showTitleOverlay: false,
+                      ),
+                      Positioned(
+                        left: 16,
+                        right: 16,
+                        bottom: 16,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            SizedBox(
+                              width: 96,
+                              height: 140,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: AppColors.goldBorder,
+                                    width: 1.2,
+                                  ),
+                                ),
+                                child: DramaPosterArtwork(
+                                  title: title,
+                                  genre: widget.series.genreName,
+                                  languageCode: widget.series.languageCode,
+                                  primaryColor: widget.series.primaryColor,
+                                  accentColor: widget.series.accentColor,
+                                  motifSeed: widget.series.motifSeed,
+                                  imageUrl: widget.series.posterUrl,
+                                  showTitleOverlay: false,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.goldSurface,
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(
+                                        color: AppColors.goldBorder,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      '${widget.series.genreName.toUpperCase()} • ${widget.series.totalEpisodes} EPISODES',
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.goldBright,
+                                        letterSpacing: 0.6,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.headlineSmall,
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 10,
+                                    runSpacing: 4,
+                                    children: [
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(
+                                            Icons.star_rounded,
+                                            size: 15,
+                                            color: AppColors.goldBright,
+                                          ),
+                                          const SizedBox(width: 3),
+                                          Text(
+                                            '${widget.series.rating}',
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      Text(
+                                        '${widget.series.viewsLabel} views',
+                                        style: Theme.of(
+                                          context,
+                                        ).textTheme.bodySmall,
+                                      ),
+                                      Text(
+                                        'Released ${_formatDate(widget.series.releaseDate)}',
+                                        style: Theme.of(
+                                          context,
+                                        ).textTheme.bodySmall,
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+                sliver: SliverList(
+                  delegate: SliverChildListDelegate([
+                    // Primary actions
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            onPressed: () =>
+                                _openAllEpisodes(highlightEpisodeNumber: 1),
+                            icon: const Icon(Icons.play_arrow_rounded),
+                            label: const Text('Watch Free Ep 1'),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        OutlinedButton.icon(
+                          onPressed: () =>
+                              widget.appState.toggleWatchlist(widget.series.id),
+                          icon: Icon(
+                            inWatchlist
+                                ? Icons.bookmark_added_rounded
+                                : Icons.bookmark_add_outlined,
+                          ),
+                          label: Text(inWatchlist ? 'Saved' : 'Watchlist'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+
+                    // Metadata chips
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        Chip(
+                          avatar: const Icon(
+                            Icons.language_rounded,
+                            size: 16,
+                            color: AppColors.goldBright,
+                          ),
+                          label: Text(
+                            'Audio: ${AppStrings.languageLabels[widget.series.languageCode] ?? widget.series.languageCode}',
+                          ),
+                        ),
+                        Chip(
+                          avatar: const Icon(
+                            Icons.lock_open_rounded,
+                            size: 16,
+                            color: AppColors.success,
+                          ),
+                          label: Text(
+                            'First ${widget.series.freeEpisodesCount} Eps Free',
+                          ),
+                        ),
+                        const Chip(
+                          avatar: Icon(
+                            Icons.check_circle_outline_rounded,
+                            size: 16,
+                            color: AppColors.goldBright,
+                          ),
+                          label: Text('Published'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Synopsis
+                    Text(
+                      'Storyline',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      widget.series.description,
+                      style: Theme.of(context).textTheme.bodyLarge,
+                    ),
+                    const SizedBox(height: 20),
+
+                    // Monetization guide
+                    MonetizationInfoCard(
+                      series: widget.series,
+                      onBrowseEpisodes: _openAllEpisodes,
+                    ),
+                    const SizedBox(height: 24),
+
+                    // Preview first 6 free episodes
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Free Episodes (1–${widget.series.freeEpisodesCount})',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        TextButton(
+                          onPressed: _openAllEpisodes,
+                          child: Text(
+                            'All ${widget.series.totalEpisodes}',
+                            style: const TextStyle(
+                              color: AppColors.goldBright,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    for (final ep in _previewEpisodes)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: EpisodeTile(
+                          series: widget.series,
+                          episode: ep,
+                          onTap: () {
+                            if (ep.isFree) {
+                              showEpisodePreviewModal(
+                                context,
+                                series: widget.series,
+                                episode: ep,
+                              );
+                            } else {
+                              showUnlockOptionsSheet(
+                                context,
+                                series: widget.series,
+                                episode: ep,
+                              );
+                            }
+                          },
+                        ),
+                      ),
+                  ]),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
