@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/theme/app_colors.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
+import 'package:reelgatha/features/auth/otp_verification_screen.dart';
 import 'package:reelgatha/features/shell/main_shell_screen.dart';
 
 /// Registration screen with India phone number and password validation.
@@ -180,6 +181,24 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       child: Text(
                         _isSubmitting ? 'Creating Account...' : 'Create Account',
                       ),
+                    ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => OtpVerificationScreen(
+                              appState: widget.appState,
+                              initialTarget: _phoneController.text.isNotEmpty
+                                  ? _phoneController.text
+                                  : _emailController.text,
+                              popOnSuccess: widget.popOnSuccess,
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.verified_outlined, size: 18),
+                      label: const Text('Verify Phone / Email via OTP'),
                     ),
                   ],
                 ),

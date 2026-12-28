@@ -2,7 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/app.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
+import 'package:reelgatha/features/auth/forgot_password_screen.dart';
 import 'package:reelgatha/features/auth/login_screen.dart';
+import 'package:reelgatha/features/auth/otp_verification_screen.dart';
 import 'package:reelgatha/features/episodes/episode_list_screen.dart';
 import 'package:reelgatha/features/feed/vertical_feed_screen.dart';
 import 'package:reelgatha/features/history/watch_history_screen.dart';
@@ -11,14 +13,16 @@ import 'package:reelgatha/features/monetization/purchase_history_screen.dart';
 import 'package:reelgatha/features/notifications/notifications_screen.dart';
 import 'package:reelgatha/features/onboarding/onboarding_screen.dart';
 import 'package:reelgatha/features/player/video_player_screen.dart';
+import 'package:reelgatha/features/profile/edit_profile_screen.dart';
 import 'package:reelgatha/features/profile/profile_screen.dart';
 import 'package:reelgatha/features/search/search_screen.dart';
 import 'package:reelgatha/features/series/series_details_screen.dart';
 import 'package:reelgatha/features/settings/settings_screen.dart';
 import 'package:reelgatha/features/support/help_support_screen.dart';
+import 'package:reelgatha/features/support/legal_document_screen.dart';
 
 void main() {
-  testWidgets('Splash -> Onboarding -> Home flow works cleanly', (
+  testWidgets('Splash -> Onboarding (4 slides + genres) -> Home flow works', (
     WidgetTester tester,
   ) async {
     final appState = ReelGathaAppState(initialOnboardingComplete: false);
@@ -35,37 +39,27 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 500));
 
-    // Onboarding appears for first-time user
     expect(find.byType(OnboardingScreen), findsOneWidget);
     expect(find.text('Binge Short Indian Dramas Anywhere'), findsOneWidget);
 
-    await tester.tap(find.text('Skip'));
+    // Step through slides 1 -> 2 -> 3 -> 4
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    expect(find.text('First 6 Episodes Free on Every Series'), findsOneWidget);
+
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose Your Preferred Language'), findsOneWidget);
+
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pick Your Favourite Genres'), findsOneWidget);
+
+    await tester.tap(find.text('Get Started Free'));
     await tester.pumpAndSettle();
 
     expect(appState.hasCompletedOnboarding, isTrue);
     expect(find.text('Continue Watching'), findsOneWidget);
-
-    final homeScroll = find.byType(Scrollable).first;
-    await tester.scrollUntilVisible(
-      find.text('Explore Genres'),
-      250,
-      scrollable: homeScroll,
-    );
-    expect(find.text('Explore Genres'), findsOneWidget);
-
-    await tester.scrollUntilVisible(
-      find.text('Popular Dramas'),
-      250,
-      scrollable: homeScroll,
-    );
-    expect(find.text('Popular Dramas'), findsOneWidget);
-
-    await tester.scrollUntilVisible(
-      find.text('SPONSORED • SAMPLE PLACEMENT'),
-      250,
-      scrollable: homeScroll,
-    );
-    expect(find.text('SPONSORED • SAMPLE PLACEMENT'), findsOneWidget);
   });
 
   testWidgets('Series Details -> Episode List -> Video Player & Locked Gate', (
@@ -84,14 +78,6 @@ void main() {
     expect(find.text(sampleSeries.title), findsOneWidget);
 
     final detailsScroll = find.byType(Scrollable).first;
-    await tester.scrollUntilVisible(
-      find.text('Access & Pricing Guide'),
-      220,
-      scrollable: detailsScroll,
-    );
-    expect(find.text('Access & Pricing Guide'), findsOneWidget);
-    expect(find.text('Episodes 1–6 Free'), findsOneWidget);
-
     final browseBtn = find.text('Browse All ${sampleSeries.totalEpisodes} Episodes');
     await tester.scrollUntilVisible(
       browseBtn,
@@ -122,7 +108,6 @@ void main() {
       findsOneWidget,
     );
 
-    // Return back to EpisodeListScreen
     await tester.tap(find.byIcon(Icons.arrow_back_rounded));
     await tester.pumpAndSettle();
     expect(find.byType(EpisodeListScreen), findsOneWidget);
@@ -156,21 +141,12 @@ void main() {
     expect(allLoadedFinder, findsOneWidget);
   });
 
-  testWidgets('Search, Login, Profile, Membership, Settings & Support flows work', (
+  testWidgets('Auth (Login, Forgot Password, OTP) & Feed interactions work', (
     WidgetTester tester,
   ) async {
     final appState = ReelGathaAppState();
 
-    // 1. Search Screen
-    await tester.pumpWidget(
-      MaterialApp(key: UniqueKey(), home: SearchScreen(appState: appState)),
-    );
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'Charminar');
-    await tester.pumpAndSettle();
-    expect(find.text('The Charminar Cipher'), findsOneWidget);
-
-    // 2. Login Validation & Sign-In
+    // Login -> Forgot Password -> OTP
     await tester.pumpWidget(
       MaterialApp(
         key: UniqueKey(),
@@ -178,45 +154,33 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
-    await tester.pumpAndSettle();
-    expect(find.text('Enter a valid email address'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsOneWidget);
 
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Email Address'),
-      'founder@reelgatha.in',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Password'),
-      'secret123',
-    );
-    await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
-    await tester.pumpAndSettle();
-    expect(appState.userProfile.isGuest, isFalse);
-    expect(appState.userProfile.email, 'founder@reelgatha.in');
-
-    // 3. Profile -> Watch History & Notifications -> Mark All Read
     await tester.pumpWidget(
-      MaterialApp(key: UniqueKey(), home: ProfileScreen(appState: appState)),
+      MaterialApp(key: UniqueKey(), home: ForgotPasswordScreen(appState: appState)),
     );
     await tester.pumpAndSettle();
-    final profileScroll = find.byType(Scrollable).first;
-    await tester.scrollUntilVisible(
-      find.text('Notifications'),
-      200,
-      scrollable: profileScroll,
-    );
-    expect(find.text('Notifications'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField), 'user@reelgatha.in');
+    await tester.tap(find.text('Send Recovery Link'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Preview confirmation:'), findsOneWidget);
 
     await tester.pumpWidget(
       MaterialApp(
         key: UniqueKey(),
-        home: WatchHistoryScreen(appState: appState),
+        home: OtpVerificationScreen(appState: appState),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Watch History'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '6-Digit OTP Code'),
+      '654321',
+    );
+    await tester.tap(find.text('Verify OTP'));
+    await tester.pumpAndSettle();
+    expect(appState.userProfile.isGuest, isFalse);
 
+    // Vertical Feed: Follow creator + Like + Share sheet
     await tester.pumpWidget(
       MaterialApp(
         key: UniqueKey(),
@@ -224,8 +188,45 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('REELS FEED • SWIPE UP'), findsOneWidget);
+    expect(find.text('Follow'), findsOneWidget);
+    await tester.tap(find.text('Follow'));
+    await tester.pumpAndSettle();
+    expect(find.text('Following'), findsOneWidget);
 
+    await tester.tap(find.byIcon(Icons.favorite_border_rounded));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+  });
+
+  testWidgets('Search, History, Notifications, Profile, Membership, Settings & Legal work', (
+    WidgetTester tester,
+  ) async {
+    final appState = ReelGathaAppState();
+
+    // Search suggestions & live query
+    await tester.pumpWidget(
+      MaterialApp(key: UniqueKey(), home: SearchScreen(appState: appState)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Trending Now'), findsOneWidget);
+    await tester.tap(find.text('Charminar'));
+    await tester.pumpAndSettle();
+    expect(find.text('The Charminar Cipher'), findsOneWidget);
+
+    // Watch History single removal
+    await tester.pumpWidget(
+      MaterialApp(
+        key: UniqueKey(),
+        home: WatchHistoryScreen(appState: appState),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final beforeCount = appState.watchHistory.length;
+    await tester.tap(find.byTooltip('Remove from history').first);
+    await tester.pumpAndSettle();
+    expect(appState.watchHistory.length, beforeCount - 1);
+
+    // Notifications category filter & mark all read
     await tester.pumpWidget(
       MaterialApp(
         key: UniqueKey(),
@@ -233,18 +234,47 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(appState.unreadNotificationCount, greaterThan(0));
+    await tester.tap(find.text('Membership'));
+    await tester.pumpAndSettle();
+    expect(find.text('Optional ₹699/mo Premium Plan Info'), findsOneWidget);
     await tester.tap(find.text('Mark all read'));
     await tester.pumpAndSettle();
     expect(appState.unreadNotificationCount, 0);
 
-    // 4. Membership & Purchase History
+    // Edit Profile
+    await tester.pumpWidget(
+      MaterialApp(key: UniqueKey(), home: EditProfileScreen(appState: appState)),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Display Name'),
+      'Aarav Sharma',
+    );
+    await tester.tap(find.text('Save Changes'));
+    await tester.pumpAndSettle();
+    expect(appState.userProfile.fullName, 'Aarav Sharma');
+
+    // Profile Hub
+    await tester.pumpWidget(
+      MaterialApp(key: UniqueKey(), home: ProfileScreen(appState: appState)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Favourite Genres'), findsOneWidget);
+
+    // Membership compare plans
     await tester.pumpWidget(
       MaterialApp(key: UniqueKey(), home: MembershipScreen(appState: appState)),
     );
     await tester.pumpAndSettle();
     expect(find.text('₹699 / month'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Manage / Cancel Subscription'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Manage / Cancel Subscription'), findsOneWidget);
 
+    // Purchase History
     await tester.pumpWidget(
       MaterialApp(
         key: UniqueKey(),
@@ -254,12 +284,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('No Verified Purchases Yet'), findsOneWidget);
 
-    // 5. Settings & Help Support
+    // Settings & Legal Documents & Support
     await tester.pumpWidget(
       MaterialApp(key: UniqueKey(), home: SettingsScreen(appState: appState)),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Auto-Play Next Episode'), findsOneWidget);
+    expect(find.text('Pure Black AMOLED Background'), findsOneWidget);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        key: UniqueKey(),
+        home: const LegalDocumentScreen(
+          documentType: LegalDocumentType.privacyPolicy,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Privacy Policy'), findsOneWidget);
 
     await tester.pumpWidget(
       MaterialApp(

@@ -128,6 +128,9 @@ class SampleCatalog {
       isTrending: true,
       rating: 4.9,
       viewsLabel: '4.6M',
+      creatorId: 'studio_deccan',
+      creatorHandle: '@DeccanDramaHouse',
+      likesCount: 94200,
     ),
     SeriesModel(
       id: 'series_monsoon_contract',
@@ -152,6 +155,9 @@ class SampleCatalog {
       isRecommended: true,
       rating: 4.8,
       viewsLabel: '3.9M',
+      creatorId: 'studio_mumbai',
+      creatorHandle: '@MumbaiVelvetReels',
+      likesCount: 78500,
     ),
     SeriesModel(
       id: 'series_midnight_platform',
@@ -176,6 +182,9 @@ class SampleCatalog {
       isRecentlyAdded: true,
       rating: 4.9,
       viewsLabel: '2.8M',
+      creatorId: 'studio_noir',
+      creatorHandle: '@MidnightFrameIndia',
+      likesCount: 61900,
     ),
     SeriesModel(
       id: 'series_nalanda_crown',
@@ -200,6 +209,9 @@ class SampleCatalog {
       isRecommended: true,
       rating: 4.7,
       viewsLabel: '2.1M',
+      creatorId: 'studio_kashi',
+      creatorHandle: '@MythosShorts',
+      likesCount: 44300,
     ),
     SeriesModel(
       id: 'series_haveli_echoes',

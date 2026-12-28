@@ -54,15 +54,21 @@ class _FeaturedBannerCarouselState extends State<FeaturedBannerCarousel> {
       return const SizedBox.shrink();
     }
 
+    final width = MediaQuery.sizeOf(context).width;
+    final isWide = width >= 600;
+
     return Column(
       children: [
         SizedBox(
-          height: 274,
-          child: PageView.builder(
-            controller: _pageController,
-            itemCount: widget.featuredSeries.length,
-            onPageChanged: (index) => setState(() => _activeIndex = index),
-            itemBuilder: (context, index) {
+          height: 294,
+          child: Padding(
+            padding: EdgeInsets.only(left: isWide ? 10 : 0),
+            child: PageView.builder(
+              controller: _pageController,
+              padEnds: !isWide,
+              itemCount: widget.featuredSeries.length,
+              onPageChanged: (index) => setState(() => _activeIndex = index),
+              itemBuilder: (context, index) {
               final series = widget.featuredSeries[index];
               final title = series.localizedTitle(widget.languageCode);
 
@@ -97,7 +103,10 @@ class _FeaturedBannerCarouselState extends State<FeaturedBannerCarousel> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Row(
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
                                   Container(
                                     padding: const EdgeInsets.symmetric(
@@ -118,7 +127,6 @@ class _FeaturedBannerCarouselState extends State<FeaturedBannerCarousel> {
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
                                   Text(
                                     'Ep 1–${series.freeEpisodesCount} Free',
                                     style: const TextStyle(
@@ -144,7 +152,9 @@ class _FeaturedBannerCarouselState extends State<FeaturedBannerCarousel> {
                                 style: Theme.of(context).textTheme.bodyMedium,
                               ),
                               const SizedBox(height: 12),
-                              Row(
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 8,
                                 children: [
                                   ElevatedButton.icon(
                                     onPressed: () => widget.onWatchTap(series),
@@ -155,12 +165,11 @@ class _FeaturedBannerCarouselState extends State<FeaturedBannerCarousel> {
                                     label: const Text('Watch Free Ep 1'),
                                     style: ElevatedButton.styleFrom(
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 16,
+                                        horizontal: 14,
                                         vertical: 10,
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(width: 10),
                                   OutlinedButton(
                                     onPressed: () => widget.onDetailsTap(series),
                                     style: OutlinedButton.styleFrom(
@@ -182,6 +191,7 @@ class _FeaturedBannerCarouselState extends State<FeaturedBannerCarousel> {
                 ),
               );
             },
+            ),
           ),
         ),
         const SizedBox(height: 10),

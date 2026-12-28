@@ -20,46 +20,47 @@ We never skip verification: every phase ends with commands, tests, and real erro
 
 ---
 
-## Phase 1: Project Foundation (Current Phase)
+## Phase 1: Project Foundation (Completed)
 **Goal:** Inspect environment, establish clean architecture, initialize Git, configure Flutter app and dark cinematic theme, and render initial core screens cleanly.
 
 - [x] Inspect workspace and installed development tools
 - [x] Create `PROJECT_ROADMAP.md`, `ARCHITECTURE.md`, `DATABASE_SCHEMA.md`, `SETUP_GUIDE.md`, and `DEVELOPMENT_LOG.md`
 - [x] Initialize Git repository with safe `.gitignore`
-- [ ] Install/verify Flutter SDK (and Android toolchain for Android builds)
-- [ ] Create Flutter application in `mobile/` with Material 3 dark charcoal + gold cinematic theme
-- [ ] Build initial Phase 1 UI set:
+- [x] Install/verify Flutter SDK, Java JDK 17, and Android SDK toolchain
+- [x] Create Flutter application in `mobile/` with Material 3 dark charcoal + gold cinematic theme
+- [x] Build initial Phase 1 UI set:
   - Splash Screen (`ReelGatha` branding + tagline)
   - Home Screen (Featured banner, Continue Watching, Popular, Recently Added, Trending, Recommended, Categories strip, Sponsored placement slot)
   - Series Details Screen
   - Episode List Screen (30–40 episodes with pagination/lazy loading and clear Free vs Ad/Purchase lock badges)
-- [ ] Add sample drama series and locally rendered/bundled placeholder posters (no copyrighted assets)
-- [ ] Run static analysis, widget tests, and launch app to verify zero compilation errors
+- [x] Add sample drama series and original procedural poster artwork (no copyrighted assets)
+- [x] Run static analysis, widget tests, and build Web + Android debug APK cleanly
 
 ---
 
-## Phase 2: Complete Mobile UI & Navigation (20 Screens)
-**Goal:** Build the remaining mobile screens with smooth transitions, responsive Android-first layout, loading animations, empty states, error states, and English/Telugu/Hindi localization scaffolding.
+## Phase 2: Complete Mobile UI & Navigation (20 Screens — Completed in Local/Contract Mode)
+**Goal:** Build all remaining mobile screens with smooth transitions, responsive Android-first layout, loading animations, empty states, error states, and English/Telugu/Hindi localization scaffolding.
 
-- [ ] Onboarding & Language Selection (English initial, Telugu/Hindi architecture ready)
-- [ ] Login & Registration UI (with clear form validation)
-- [ ] Vertical Video Feed (Instagram Reels-style swipeable preview feed)
-- [ ] Full-screen Video Player UI (portrait controls, play/pause, progress bar, episode switcher)
-- [ ] Search & Categories Screens (Romance, Mafia, Thriller, Fantasy, Horror, Comedy, Family, Mystery, Action, Drama)
-- [ ] My Watchlist & Watch History Screens
-- [ ] Notifications, User Profile, Settings, Help & Support Screens
-- [ ] Membership Page (₹699/mo transparent disclosure), Purchase History, Payment Status Screens
+- [x] Onboarding & Language + Interest Selection (4-step walkthrough, English initial, Telugu/Hindi ready)
+- [x] Login, Registration, Forgot Password, OTP Verification, and Google Sign-In UI (with form validation & Supabase `AuthRepository` boundary)
+- [x] Vertical Video Feed (Instagram Reels-style swipeable feed with like, bookmark, share, creator follow, engagement counts)
+- [x] Full-screen Video Player UI (portrait controls, play/pause, seek bar, quality/speed, auto-play next, episode switcher, loading/error states, locked gate, Cloudflare Stream boundary)
+- [x] Search (suggestions, recent searches, trending, title/genre/language filters) & Categories Grid
+- [x] My Watchlist & Watch History Screens (persisted locally with individual remove & clear confirmation)
+- [x] Notifications (episode, membership & promo alerts, filters, read/unread state), User Profile + Edit Profile, Settings (language, AMOLED theme, notifications, privacy, legal docs), Help & Support
+- [x] Membership Page (₹699/mo & ₹2 series comparison + renewal/cancellation disclosures), Purchase History, Payment Status Screens
+- [x] Responsive multi-viewport tests (`320x568`, `390x844`, `430x932`, `820x1180`) + Web & Android APK builds
 
 ---
 
-## Phase 3: Backend & Database (Supabase + PostgreSQL)
+## Phase 3: Backend & Database (Supabase + PostgreSQL — SQL Migration Ready; Cloud Keys Pending)
 **Goal:** Replace sample data with real cloud persistence and strict Row Level Security (RLS).
 
-- [ ] Create SQL migrations for all 15 PostgreSQL tables (`profiles`, `series`, `episodes`, `genres`, `user_watch_history`, `user_watchlist`, `episode_unlocks`, `series_purchases`, `daily_ad_limits`, `subscriptions`, `payment_transactions`, `advertisements`, `notifications`, `support_tickets`, `admin_users`)
-- [ ] Configure Supabase Auth (Email/OTP/Google Sign-In as configured)
-- [ ] Enforce Row Level Security so users only access their own private purchase, watch, and unlock data
-- [ ] Build paginated Series & Episode APIs (lazy-loading batches, never loading all 40 episodes at once)
-- [ ] Implement Watch History & Watchlist sync
+- [x] Create SQL migrations for all 15 PostgreSQL tables (`supabase/migrations/202612290001_initial_schema.sql`)
+- [ ] Connect live Supabase project & configure Auth (Email/OTP/Google Sign-In)
+- [ ] Verify Row Level Security in live Supabase environment
+- [ ] Wire paginated Series & Episode APIs (`SupabaseCatalogRepository`)
+- [ ] Sync Watch History & Watchlist to cloud profiles
 
 ---
 

@@ -20,6 +20,8 @@ class DramaPosterArtwork extends StatelessWidget {
     this.episodeBadge,
     this.imageUrl,
     this.showTitleOverlay = true,
+    this.showTopBadges = true,
+    this.borderRadius,
   });
 
   final String title;
@@ -32,15 +34,18 @@ class DramaPosterArtwork extends StatelessWidget {
   final String? episodeBadge;
   final String? imageUrl;
   final bool showTitleOverlay;
+  final bool showTopBadges;
+  final double? borderRadius;
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final showBadges = constraints.maxWidth >= 110;
+        final showBadges = showTopBadges && constraints.maxWidth >= 110;
+        final radius = borderRadius ?? (isBanner ? 20 : 14);
 
         return ClipRRect(
-          borderRadius: BorderRadius.circular(isBanner ? 20 : 14),
+          borderRadius: BorderRadius.circular(radius),
           child: Stack(
             fit: StackFit.expand,
             children: [

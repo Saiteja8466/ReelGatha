@@ -40,14 +40,21 @@ class _ReelGathaAppState extends State<ReelGathaApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: AppConstants.appName,
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.darkTheme,
-      home: SplashScreen(
-        appState: _appState,
-        autoNavigateDelay: widget.splashDelay,
-      ),
+    return ListenableBuilder(
+      listenable: _appState,
+      builder: (context, _) {
+        return MaterialApp(
+          title: AppConstants.appName,
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.buildDarkTheme(
+            amoledBlack: _appState.playbackSettings.amoledHighContrast,
+          ),
+          home: SplashScreen(
+            appState: _appState,
+            autoNavigateDelay: widget.splashDelay,
+          ),
+        );
+      },
     );
   }
 }

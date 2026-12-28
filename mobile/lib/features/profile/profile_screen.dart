@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/theme/app_colors.dart';
+import 'package:reelgatha/core/widgets/responsive_center.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
 import 'package:reelgatha/features/auth/login_screen.dart';
 import 'package:reelgatha/features/history/watch_history_screen.dart';
@@ -7,10 +8,12 @@ import 'package:reelgatha/features/monetization/membership_screen.dart';
 import 'package:reelgatha/features/monetization/payment_status_screen.dart';
 import 'package:reelgatha/features/monetization/purchase_history_screen.dart';
 import 'package:reelgatha/features/notifications/notifications_screen.dart';
+import 'package:reelgatha/features/profile/edit_profile_screen.dart';
 import 'package:reelgatha/features/settings/settings_screen.dart';
 import 'package:reelgatha/features/support/help_support_screen.dart';
 
-/// Complete User Profile hub linking account auth, history, membership, purchases, settings, and support.
+/// Complete User Profile hub linking account edit, favourite genres, history,
+/// membership, purchases, settings, and support.
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({
     super.key,
@@ -25,6 +28,32 @@ class ProfileScreen extends StatelessWidget {
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
   }
 
+  void _confirmSignOut(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.charcoalCard,
+        title: const Text('Sign Out of ReelGatha?'),
+        content: const Text(
+          'Your saved local watchlist and settings remain on this device.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              appState.signOut();
+            },
+            child: const Text('Sign Out'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -32,13 +61,26 @@ class ProfileScreen extends StatelessWidget {
       builder: (context, _) {
         final user = appState.userProfile;
         final unreadCount = appState.unreadNotificationCount;
+        final genres = appState.repository.getGenres();
+        final avatarAccent = EditProfileScreen.avatarAccents[user.avatarIndex
+            .clamp(0, EditProfileScreen.avatarAccents.length - 1)];
 
         return Scaffold(
-          appBar: AppBar(title: const Text('My Profile')),
-          body: ListView(
-            padding: const EdgeInsets.all(16),
+          appBar: AppBar(
+            title: const Text('My Profile'),
+            actions: [
+              IconButton(
+                tooltip: 'Edit Profile',
+                onPressed: () =>
+                    _push(context, EditProfileScreen(appState: appState)),
+                icon: const Icon(Icons.edit_outlined),
+              ),
+            ],
+          ),
+          body: ResponsiveCenter(
+            child: ListView(
+              padding: const EdgeInsets.all(16),
             children: [
-              // Account header card
               Container(
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
@@ -52,16 +94,16 @@ class ProfileScreen extends StatelessWidget {
                     Row(
                       children: [
                         CircleAvatar(
-                          radius: 26,
-                          backgroundColor: AppColors.goldSurface,
+                          radius: 28,
+                          backgroundColor: avatarAccent.withValues(alpha: 0.18),
                           child: Text(
                             user.fullName.isNotEmpty
                                 ? user.fullName[0].toUpperCase()
                                 : 'R',
-                            style: const TextStyle(
-                              fontSize: 20,
+                            style: TextStyle(
+                              fontSize: 22,
                               fontWeight: FontWeight.w800,
-                              color: AppColors.goldBright,
+                              color: avatarAccent,
                             ),
                           ),
                         ),
@@ -100,17 +142,49 @@ class ProfileScreen extends StatelessWidget {
                               child: const Text('Sign In / Register'),
                             ),
                           )
-                        else
+                        else ...[
                           Expanded(
                             child: OutlinedButton(
-                              onPressed: appState.signOut,
+                              onPressed: () => _push(
+                                context,
+                                EditProfileScreen(appState: appState),
+                              ),
+                              child: const Text('Edit Profile'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () => _confirmSignOut(context),
                               child: const Text('Sign Out'),
                             ),
                           ),
+                        ],
                       ],
                     ),
                   ],
                 ),
+              ),
+              const SizedBox(height: 18),
+
+              // Favourite Genres personalization row
+              Text(
+                'Favourite Genres',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (final genre in genres)
+                    FilterChip(
+                      label: Text(genre.localizedName(appState.languageCode)),
+                      selected: appState.isFavouriteGenre(genre.id),
+                      showCheckmark: false,
+                      onSelected: (_) => appState.toggleFavouriteGenre(genre.id),
+                    ),
+                ],
               ),
               const SizedBox(height: 18),
 
@@ -177,17 +251,18 @@ class ProfileScreen extends StatelessWidget {
               _ProfileMenuTile(
                 icon: Icons.settings_outlined,
                 title: 'Settings',
-                subtitle: 'Language, playback quality, auto-play, data',
+                subtitle: 'Language, theme, notifications, privacy & playback',
                 onTap: () => _push(context, SettingsScreen(appState: appState)),
               ),
               _ProfileMenuTile(
                 icon: Icons.help_outline_rounded,
                 title: 'Help & Support',
-                subtitle: 'FAQs and submit a support request',
+                subtitle: 'FAQs, contact info, and support tickets',
                 onTap: () =>
                     _push(context, HelpSupportScreen(appState: appState)),
               ),
             ],
+            ),
           ),
         );
       },

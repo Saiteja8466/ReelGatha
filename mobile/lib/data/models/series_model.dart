@@ -32,6 +32,9 @@ class SeriesModel {
     this.bannerUrl,
     this.rating = 4.8,
     this.viewsLabel = '1.2M',
+    this.creatorId = 'studio_reelgatha',
+    this.creatorHandle = '@ReelGathaOriginals',
+    this.likesCount = 18400,
   });
 
   final String id;
@@ -60,6 +63,9 @@ class SeriesModel {
   final String? bannerUrl;
   final double rating;
   final String viewsLabel;
+  final String creatorId;
+  final String creatorHandle;
+  final int likesCount;
 
   String localizedTitle(String appLanguage) {
     return switch (appLanguage) {

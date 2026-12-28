@@ -5,41 +5,64 @@ import 'package:reelgatha/data/models/account_models.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
 import 'package:reelgatha/features/series/series_details_screen.dart';
 
-/// In-app notifications center with unread state and deep links to series.
-class NotificationsScreen extends StatelessWidget {
+/// In-app notifications center covering episodes, membership, and promos.
+class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key, required this.appState});
 
   final ReelGathaAppState appState;
 
+  @override
+  State<NotificationsScreen> createState() => _NotificationsScreenState();
+}
+
+class _NotificationsScreenState extends State<NotificationsScreen> {
+  String _filterType = 'all';
+
   void _handleTap(BuildContext context, NotificationItemModel item) {
-    appState.markNotificationRead(item.id);
+    widget.appState.markNotificationRead(item.id);
     if (item.seriesId != null) {
-      final series = appState.repository.findSeriesById(item.seriesId!);
+      final series = widget.appState.repository.findSeriesById(item.seriesId!);
       if (series != null) {
         Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) =>
-                SeriesDetailsScreen(series: series, appState: appState),
+                SeriesDetailsScreen(series: series, appState: widget.appState),
           ),
         );
       }
     }
   }
 
+  IconData _iconForType(String type, bool isRead) {
+    return switch (type) {
+      'new_episode' => Icons.play_circle_outline_rounded,
+      'membership' => Icons.diamond_outlined,
+      'promo' => Icons.local_offer_outlined,
+      _ => isRead
+          ? Icons.notifications_none_rounded
+          : Icons.notifications_active_rounded,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: appState,
+      listenable: widget.appState,
       builder: (context, _) {
-        final items = appState.notifications;
+        final allItems = widget.appState.notifications;
+        final items = allItems.where((n) {
+          if (_filterType == 'unread') return !n.isRead;
+          if (_filterType == 'all') return true;
+          return n.type == _filterType;
+        }).toList();
 
         return Scaffold(
           appBar: AppBar(
             title: const Text('Notifications'),
             actions: [
-              if (appState.unreadNotificationCount > 0)
+              if (widget.appState.unreadNotificationCount > 0)
                 TextButton(
-                  onPressed: appState.markAllNotificationsRead,
+                  onPressed: widget.appState.markAllNotificationsRead,
                   child: const Text(
                     'Mark all read',
                     style: TextStyle(color: AppColors.goldBright),
@@ -47,87 +70,119 @@ class NotificationsScreen extends StatelessWidget {
                 ),
             ],
           ),
-          body: items.isEmpty
-              ? const CinematicEmptyState(
-                  icon: Icons.notifications_none_rounded,
-                  title: 'All Caught Up',
-                  message:
-                      'Release alerts, purchase receipts, and membership updates will appear here.',
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: items.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 10),
-                  itemBuilder: (context, index) {
-                    final item = items[index];
-                    return InkWell(
-                      onTap: () => _handleTap(context, item),
-                      borderRadius: BorderRadius.circular(14),
-                      child: Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: item.isRead
-                              ? AppColors.charcoalCard
-                              : AppColors.goldSurface,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: item.isRead
-                                ? AppColors.borderSubtle
-                                : AppColors.goldBorder,
-                          ),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.only(top: 4),
-                              child: Icon(
-                                item.isRead
-                                    ? Icons.notifications_none_rounded
-                                    : Icons.notifications_active_rounded,
-                                size: 20,
+          body: Column(
+            children: [
+              SizedBox(
+                height: 44,
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    for (final entry in const <(String, String)>[
+                      ('all', 'All'),
+                      ('unread', 'Unread'),
+                      ('new_episode', 'Episodes'),
+                      ('membership', 'Membership'),
+                      ('promo', 'Offers'),
+                    ]) ...[
+                      ChoiceChip(
+                        label: Text(entry.$2),
+                        selected: _filterType == entry.$1,
+                        onSelected: (_) =>
+                            setState(() => _filterType = entry.$1),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                  ],
+                ),
+              ),
+              Expanded(
+                child: items.isEmpty
+                    ? const CinematicEmptyState(
+                        icon: Icons.notifications_none_rounded,
+                        title: 'All Caught Up',
+                        message:
+                            'Release alerts, membership updates, and promotional notices appear here.',
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.all(16),
+                        itemCount: items.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        itemBuilder: (context, index) {
+                          final item = items[index];
+                          return InkWell(
+                            onTap: () => _handleTap(context, item),
+                            borderRadius: BorderRadius.circular(14),
+                            child: Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
                                 color: item.isRead
-                                    ? AppColors.textMuted
-                                    : AppColors.goldBright,
+                                    ? AppColors.charcoalCard
+                                    : AppColors.goldSurface,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: item.isRead
+                                      ? AppColors.borderSubtle
+                                      : AppColors.goldBorder,
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
+                              child: Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    item.title,
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.titleMedium,
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 3),
+                                    child: Icon(
+                                      _iconForType(item.type, item.isRead),
+                                      size: 20,
+                                      color: item.isRead
+                                          ? AppColors.textMuted
+                                          : AppColors.goldBright,
+                                    ),
                                   ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    item.body,
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.bodyMedium,
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          item.title,
+                                          style: Theme.of(
+                                            context,
+                                          ).textTheme.titleMedium,
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          item.body,
+                                          style: Theme.of(
+                                            context,
+                                          ).textTheme.bodyMedium,
+                                        ),
+                                      ],
+                                    ),
                                   ),
+                                  if (!item.isRead)
+                                    Container(
+                                      width: 8,
+                                      height: 8,
+                                      margin: const EdgeInsets.only(
+                                        top: 6,
+                                        left: 8,
+                                      ),
+                                      decoration: const BoxDecoration(
+                                        color: AppColors.goldBright,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
                                 ],
                               ),
                             ),
-                            if (!item.isRead)
-                              Container(
-                                width: 8,
-                                height: 8,
-                                margin: const EdgeInsets.only(top: 6, left: 8),
-                                decoration: const BoxDecoration(
-                                  color: AppColors.goldBright,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                          ],
-                        ),
+                          );
+                        },
                       ),
-                    );
-                  },
-                ),
+              ),
+            ],
+          ),
         );
       },
     );

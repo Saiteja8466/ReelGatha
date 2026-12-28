@@ -82,6 +82,34 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
               ),
               const SizedBox(height: 22),
               Text(
+                'Contact Support',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.charcoalCard,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.goldBorder),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Email: support@reelgatha.in',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Support hours: 9:00 AM – 9:00 PM IST (India). Tickets submitted below sync directly once Supabase connects in Phase 3.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 22),
+              Text(
                 'Submit a Support Request',
                 style: Theme.of(context).textTheme.titleLarge,
               ),

@@ -2,10 +2,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/theme/app_colors.dart';
 import 'package:reelgatha/core/widgets/reelgatha_logo.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
+import 'package:reelgatha/features/auth/forgot_password_screen.dart';
+import 'package:reelgatha/features/auth/otp_verification_screen.dart';
 import 'package:reelgatha/features/auth/register_screen.dart';
 import 'package:reelgatha/features/shell/main_shell_screen.dart';
 
-/// User login screen with input validation and Supabase-ready AuthRepository boundary.
+/// User login screen with validation, Forgot Password, OTP entry, Google Sign-In UI, and Guest access.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
     super.key,
@@ -56,6 +58,25 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  void _showGoogleSignInNotice() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.charcoalCard,
+        title: const Text('Google Sign-In Connects in Phase 3'),
+        content: const Text(
+          'Google OAuth connects via Supabase Authentication once your Google Cloud OAuth client ID and Supabase keys are configured in Phase 3.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _continueAsGuest() {
     if (widget.popOnSuccess) {
       Navigator.of(context).pop(false);
@@ -88,7 +109,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     const Center(
                       child: ReelGathaWordmark(markSize: 42, showTagline: true),
                     ),
-                    const SizedBox(height: 22),
+                    const SizedBox(height: 18),
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
@@ -99,11 +120,11 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: Text(
                         isCloud
                             ? 'Connected to Supabase Auth'
-                            : 'Local Auth Preview Mode — signs you in locally on this device until Supabase Auth keys are added in Phase 3.',
+                            : 'Local Auth Preview Mode — Supabase Auth & Google OAuth connect in Phase 3.',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 18),
                     TextFormField(
                       controller: _emailController,
                       keyboardType: TextInputType.emailAddress,
@@ -150,17 +171,59 @@ class _LoginScreenState extends State<LoginScreen> {
                         return null;
                       },
                     ),
-                    const SizedBox(height: 20),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => ForgotPasswordScreen(
+                                appState: widget.appState,
+                              ),
+                            ),
+                          );
+                        },
+                        child: const Text(
+                          'Forgot Password?',
+                          style: TextStyle(color: AppColors.goldBright),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
                     ElevatedButton(
                       onPressed: _isSubmitting ? null : _submit,
                       child: Text(_isSubmitting ? 'Signing In...' : 'Sign In'),
                     ),
                     const SizedBox(height: 10),
-                    OutlinedButton(
-                      onPressed: _continueAsGuest,
-                      child: const Text('Continue as Guest'),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => OtpVerificationScreen(
+                              appState: widget.appState,
+                              popOnSuccess: widget.popOnSuccess,
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.sms_outlined, size: 18),
+                      label: const Text('Sign In with OTP'),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: _showGoogleSignInNotice,
+                      icon: const Icon(Icons.g_mobiledata_rounded, size: 22),
+                      label: const Text('Continue with Google'),
+                    ),
+                    const SizedBox(height: 10),
+                    TextButton(
+                      onPressed: _continueAsGuest,
+                      child: const Text(
+                        'Continue as Guest',
+                        style: TextStyle(color: AppColors.textSecondary),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
                     Wrap(
                       alignment: WrapAlignment.center,
                       crossAxisAlignment: WrapCrossAlignment.center,

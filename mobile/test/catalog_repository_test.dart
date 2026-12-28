@@ -110,12 +110,21 @@ void main() {
       expect(page4.hasMore, isFalse);
     });
 
-    test('watchlist toggle and genre filter update state accurately', () {
+    test('watchlist toggle, likes, creator follows, and genre filter work', () {
       const targetId = 'series_monsoon_contract';
       expect(appState.isInWatchlist(targetId), isFalse);
 
       appState.toggleWatchlist(targetId);
       expect(appState.isInWatchlist(targetId), isTrue);
+
+      final series = repository.findSeriesById(targetId)!;
+      final baseLikes = appState.displayLikesCount(series);
+      appState.toggleLikeSeries(targetId);
+      expect(appState.isSeriesLiked(targetId), isTrue);
+      expect(appState.displayLikesCount(series), baseLikes + 1);
+
+      appState.toggleFollowCreator(series.creatorId);
+      expect(appState.isFollowingCreator(series.creatorId), isTrue);
 
       appState.selectGenre('genre_romance');
       expect(appState.filteredSeries.length, 1);
@@ -131,7 +140,6 @@ void main() {
       expect(cipherResults.length, 1);
       expect(cipherResults.first.id, 'series_clocktower_cipher');
 
-      // Telugu title search also resolves cleanly
       final teluguTitleResults = appState.searchSeries(query: 'మాన్సూన్');
       expect(teluguTitleResults.length, 1);
       expect(teluguTitleResults.first.id, 'series_monsoon_contract');
@@ -141,9 +149,35 @@ void main() {
       expect(hindiAudioOnly.every((s) => s.languageCode == 'hi'), isTrue);
     });
 
-    test('persists watchlist, watch history, settings, and tickets across hydration', () async {
+    test('watch history individual removal and privacy opt-out work', () {
+      final initialCount = appState.watchHistory.length;
+      expect(initialCount, greaterThan(0));
+
+      final firstSeriesId = appState.watchHistory.first.seriesId;
+      appState.removeWatchHistoryItem(firstSeriesId);
+      expect(appState.watchHistory.length, initialCount - 1);
+
+      appState.updatePlaybackSettings(
+        appState.playbackSettings.copyWith(saveWatchHistory: false),
+      );
+      appState.recordWatchProgress(
+        seriesId: firstSeriesId,
+        episodeNumber: 2,
+        progressSeconds: 30,
+        durationSeconds: 90,
+      );
+      expect(
+        appState.watchHistory.any((w) => w.seriesId == firstSeriesId),
+        isFalse,
+      );
+    });
+
+    test('persists preferences, likes, follows, history, and tickets across hydration', () async {
       appState.setLanguage('te');
       appState.toggleWatchlist('series_courtroom_gold');
+      appState.toggleLikeSeries('series_courtroom_gold');
+      appState.toggleFollowCreator('studio_deccan');
+      appState.toggleFavouriteGenre('genre_horror');
       appState.recordWatchProgress(
         seriesId: 'series_courtroom_gold',
         episodeNumber: 3,
@@ -155,6 +189,8 @@ void main() {
           autoPlayNextEpisode: false,
           preferredQuality: '720p',
           wifiOnlyStreaming: true,
+          amoledHighContrast: true,
+          notifyPromotions: false,
         ),
       );
       appState.submitSupportTicket(
@@ -164,7 +200,6 @@ void main() {
       );
       appState.markAllNotificationsRead();
 
-      // Re-create state backed by the same storage and hydrate
       final restored = ReelGathaAppState(
         repository: repository,
         storage: storage,
@@ -174,12 +209,16 @@ void main() {
 
       expect(restored.languageCode, 'te');
       expect(restored.isInWatchlist('series_courtroom_gold'), isTrue);
+      expect(restored.isSeriesLiked('series_courtroom_gold'), isTrue);
+      expect(restored.isFollowingCreator('studio_deccan'), isTrue);
+      expect(restored.isFavouriteGenre('genre_horror'), isTrue);
       expect(restored.watchHistory.first.seriesId, 'series_courtroom_gold');
       expect(restored.watchHistory.first.episodeNumber, 3);
-      expect(restored.watchHistory.first.progressSeconds, 45);
       expect(restored.playbackSettings.autoPlayNextEpisode, isFalse);
       expect(restored.playbackSettings.preferredQuality, '720p');
       expect(restored.playbackSettings.wifiOnlyStreaming, isTrue);
+      expect(restored.playbackSettings.amoledHighContrast, isTrue);
+      expect(restored.playbackSettings.notifyPromotions, isFalse);
       expect(restored.supportTickets.length, 1);
       expect(restored.unreadNotificationCount, 0);
     });

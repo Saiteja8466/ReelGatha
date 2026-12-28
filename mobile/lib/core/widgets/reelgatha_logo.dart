@@ -94,47 +94,51 @@ class ReelGathaWordmark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ReelGathaLogoMark(size: markSize),
-        const SizedBox(width: 10),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            RichText(
-              text: const TextSpan(
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.4,
-                ),
-                children: [
-                  TextSpan(
-                    text: 'Reel',
-                    style: TextStyle(color: AppColors.textPrimary),
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ReelGathaLogoMark(size: markSize),
+          const SizedBox(width: 10),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RichText(
+                text: const TextSpan(
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.4,
                   ),
-                  TextSpan(
-                    text: 'Gatha',
-                    style: TextStyle(color: AppColors.goldBright),
-                  ),
-                ],
-              ),
-            ),
-            if (showTagline)
-              const Text(
-                'Every Reel Has a Story.',
-                style: TextStyle(
-                  fontSize: 10,
-                  letterSpacing: 0.8,
-                  color: AppColors.textSecondary,
-                  fontWeight: FontWeight.w500,
+                  children: [
+                    TextSpan(
+                      text: 'Reel',
+                      style: TextStyle(color: AppColors.textPrimary),
+                    ),
+                    TextSpan(
+                      text: 'Gatha',
+                      style: TextStyle(color: AppColors.goldBright),
+                    ),
+                  ],
                 ),
               ),
-          ],
-        ),
-      ],
+              if (showTagline)
+                const Text(
+                  'Every Reel Has a Story.',
+                  style: TextStyle(
+                    fontSize: 10,
+                    letterSpacing: 0.8,
+                    color: AppColors.textSecondary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

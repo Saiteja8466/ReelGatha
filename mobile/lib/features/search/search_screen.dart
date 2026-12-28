@@ -24,6 +24,14 @@ class _SearchScreenState extends State<SearchScreen> {
   String? _selectedLanguage;
   SeriesSortOption _sortOption = SeriesSortOption.popular;
 
+  static const List<String> _suggestions = <String>[
+    'Billionaire',
+    'Hyderabad',
+    'Mafia',
+    'Charminar',
+    'Mystery',
+  ];
+
   @override
   void dispose() {
     _queryController.dispose();
@@ -65,6 +73,14 @@ class _SearchScreenState extends State<SearchScreen> {
           sortBy: _sortOption,
         );
         final recent = widget.appState.recentSearches;
+        final isUnfilteredEmpty =
+            _queryController.text.trim().isEmpty &&
+            _selectedGenreId == null &&
+            _selectedLanguage == null;
+        final trending = widget.appState
+            .searchSeries(sortBy: SeriesSortOption.trending)
+            .take(4)
+            .toList();
 
         return Scaffold(
           appBar: AppBar(title: const Text('Search Dramas')),
@@ -235,6 +251,46 @@ class _SearchScreenState extends State<SearchScreen> {
                   ),
                 ),
 
+              // Suggestions & Trending discovery when query is empty
+              if (isUnfilteredEmpty) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final hint in _suggestions)
+                          ActionChip(
+                            avatar: const Icon(
+                              Icons.trending_up_rounded,
+                              size: 14,
+                              color: AppColors.goldBright,
+                            ),
+                            label: Text(hint),
+                            onPressed: () {
+                              _queryController.text = hint;
+                              widget.appState.addRecentSearch(hint);
+                              setState(() {});
+                            },
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Trending Now',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                ),
+              ],
+
               // Results
               Expanded(
                 child: results.isEmpty
@@ -248,10 +304,14 @@ class _SearchScreenState extends State<SearchScreen> {
                       )
                     : ListView.separated(
                         padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
-                        itemCount: results.length,
+                        itemCount: isUnfilteredEmpty
+                            ? trending.length
+                            : results.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 10),
                         itemBuilder: (context, index) {
-                          final series = results[index];
+                          final series = isUnfilteredEmpty
+                              ? trending[index]
+                              : results[index];
                           final title = series.localizedTitle(
                             widget.appState.languageCode,
                           );

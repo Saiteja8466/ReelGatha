@@ -147,6 +147,10 @@ class ReelGathaAppState extends ChangeNotifier {
   static const String _keyReadNotifications = 'rg_read_notifications';
   static const String _keyUserJson = 'rg_user_profile';
   static const String _keyTicketsJson = 'rg_support_tickets';
+  static const String _keyFavGenres = 'rg_favourite_genres';
+  static const String _keyLikedSeries = 'rg_liked_series';
+  static const String _keyFollowedCreators = 'rg_followed_creators';
+  static const String _keyPrefsJson = 'rg_extended_prefs';
 
   final CatalogRepository repository;
   final KeyValueStorage _storage;
@@ -160,6 +164,13 @@ class ReelGathaAppState extends ChangeNotifier {
   String? _selectedGenreId;
   UserProfileModel _userProfile = UserProfileModel.guest;
   Set<String> _watchlistSeriesIds = <String>{'series_hyderabad_heir'};
+  Set<String> _favouriteGenreIds = <String>{
+    'genre_mafia',
+    'genre_romance',
+    'genre_thriller',
+  };
+  Set<String> _likedSeriesIds = <String>{};
+  Set<String> _followedCreatorIds = <String>{};
   late List<WatchProgressModel> _watchHistory;
   List<String> _recentSearches = <String>[];
   PlaybackSettingsModel _playbackSettings = const PlaybackSettingsModel();
@@ -175,6 +186,9 @@ class ReelGathaAppState extends ChangeNotifier {
   String? get selectedGenreId => _selectedGenreId;
   UserProfileModel get userProfile => _userProfile;
   Set<String> get watchlistSeriesIds => Set.unmodifiable(_watchlistSeriesIds);
+  Set<String> get favouriteGenreIds => Set.unmodifiable(_favouriteGenreIds);
+  Set<String> get likedSeriesIds => Set.unmodifiable(_likedSeriesIds);
+  Set<String> get followedCreatorIds => Set.unmodifiable(_followedCreatorIds);
   List<WatchProgressModel> get watchHistory => List.unmodifiable(_watchHistory);
   List<String> get recentSearches => List.unmodifiable(_recentSearches);
   PlaybackSettingsModel get playbackSettings => _playbackSettings;
@@ -234,6 +248,37 @@ class ReelGathaAppState extends ChangeNotifier {
       wifiOnlyStreaming: wifiOnly,
     );
 
+    final prefsRaw = await _storage.getString(_keyPrefsJson);
+    if (prefsRaw != null && prefsRaw.isNotEmpty) {
+      try {
+        final p = jsonDecode(prefsRaw) as Map<String, dynamic>;
+        _playbackSettings = _playbackSettings.copyWith(
+          amoledHighContrast: p['amoledHighContrast'] as bool?,
+          notifyNewEpisodes: p['notifyNewEpisodes'] as bool?,
+          notifyMembership: p['notifyMembership'] as bool?,
+          notifyPromotions: p['notifyPromotions'] as bool?,
+          saveWatchHistory: p['saveWatchHistory'] as bool?,
+          personalizedRecommendations:
+              p['personalizedRecommendations'] as bool?,
+        );
+      } catch (_) {}
+    }
+
+    final savedFavs = await _storage.getStringList(_keyFavGenres);
+    if (savedFavs != null) {
+      _favouriteGenreIds = savedFavs.toSet();
+    }
+
+    final savedLikes = await _storage.getStringList(_keyLikedSeries);
+    if (savedLikes != null) {
+      _likedSeriesIds = savedLikes.toSet();
+    }
+
+    final savedFollows = await _storage.getStringList(_keyFollowedCreators);
+    if (savedFollows != null) {
+      _followedCreatorIds = savedFollows.toSet();
+    }
+
     final readIds = (await _storage.getStringList(_keyReadNotifications)) ??
         const <String>[];
     if (readIds.isNotEmpty) {
@@ -252,6 +297,7 @@ class ReelGathaAppState extends ChangeNotifier {
           fullName: map['fullName'] as String,
           email: map['email'] as String,
           phoneNumber: map['phoneNumber'] as String?,
+          avatarIndex: (map['avatarIndex'] as num?)?.toInt() ?? 0,
           isGuest: (map['isGuest'] as bool?) ?? false,
         );
       } catch (_) {
@@ -339,6 +385,7 @@ class ReelGathaAppState extends ChangeNotifier {
     required int progressSeconds,
     required int durationSeconds,
   }) {
+    if (!_playbackSettings.saveWatchHistory) return;
     _watchHistory.removeWhere((item) => item.seriesId == seriesId);
     _watchHistory.insert(
       0,
@@ -350,6 +397,12 @@ class ReelGathaAppState extends ChangeNotifier {
         watchedAt: DateTime.now(),
       ),
     );
+    _persistWatchHistory();
+    notifyListeners();
+  }
+
+  void removeWatchHistoryItem(String seriesId) {
+    _watchHistory.removeWhere((item) => item.seriesId == seriesId);
     _persistWatchHistory();
     notifyListeners();
   }
@@ -432,7 +485,70 @@ class ReelGathaAppState extends ChangeNotifier {
     _storage.setBool(_keyAutoPlay, updated.autoPlayNextEpisode);
     _storage.setString(_keyQuality, updated.preferredQuality);
     _storage.setBool(_keyWifiOnly, updated.wifiOnlyStreaming);
+    _storage.setString(
+      _keyPrefsJson,
+      jsonEncode(<String, dynamic>{
+        'amoledHighContrast': updated.amoledHighContrast,
+        'notifyNewEpisodes': updated.notifyNewEpisodes,
+        'notifyMembership': updated.notifyMembership,
+        'notifyPromotions': updated.notifyPromotions,
+        'saveWatchHistory': updated.saveWatchHistory,
+        'personalizedRecommendations': updated.personalizedRecommendations,
+      }),
+    );
     notifyListeners();
+  }
+
+  bool isFavouriteGenre(String genreId) => _favouriteGenreIds.contains(genreId);
+
+  void toggleFavouriteGenre(String genreId) {
+    if (!_favouriteGenreIds.add(genreId)) {
+      _favouriteGenreIds.remove(genreId);
+    }
+    _storage.setStringList(_keyFavGenres, _favouriteGenreIds.toList());
+    notifyListeners();
+  }
+
+  bool isSeriesLiked(String seriesId) => _likedSeriesIds.contains(seriesId);
+
+  void toggleLikeSeries(String seriesId) {
+    if (!_likedSeriesIds.add(seriesId)) {
+      _likedSeriesIds.remove(seriesId);
+    }
+    _storage.setStringList(_keyLikedSeries, _likedSeriesIds.toList());
+    notifyListeners();
+  }
+
+  int displayLikesCount(SeriesModel series) {
+    return series.likesCount + (_likedSeriesIds.contains(series.id) ? 1 : 0);
+  }
+
+  bool isFollowingCreator(String creatorId) =>
+      _followedCreatorIds.contains(creatorId);
+
+  void toggleFollowCreator(String creatorId) {
+    if (!_followedCreatorIds.add(creatorId)) {
+      _followedCreatorIds.remove(creatorId);
+    }
+    _storage.setStringList(
+      _keyFollowedCreators,
+      _followedCreatorIds.toList(),
+    );
+    notifyListeners();
+  }
+
+  void updateUserProfile({
+    required String fullName,
+    String? phoneNumber,
+    int? avatarIndex,
+  }) {
+    _setUserProfile(
+      _userProfile.copyWith(
+        fullName: fullName.trim(),
+        phoneNumber: phoneNumber?.trim(),
+        avatarIndex: avatarIndex,
+      ),
+    );
   }
 
   Future<void> signInPreview({
@@ -477,6 +593,7 @@ class ReelGathaAppState extends ChangeNotifier {
         'fullName': profile.fullName,
         'email': profile.email,
         'phoneNumber': profile.phoneNumber,
+        'avatarIndex': profile.avatarIndex,
         'isGuest': profile.isGuest,
       }),
     );
@@ -567,6 +684,21 @@ class ReelGathaAppState extends ChangeNotifier {
         .toList();
   }
 
+  List<SeriesModel> get personalizedRecommendations {
+    final all = repository.getAllSeries();
+    if (!_playbackSettings.personalizedRecommendations ||
+        _favouriteGenreIds.isEmpty) {
+      return all.where((s) => s.isRecommended).toList();
+    }
+    final matching = all
+        .where((s) => _favouriteGenreIds.contains(s.genreId))
+        .toList();
+    final rest = all
+        .where((s) => !_favouriteGenreIds.contains(s.genreId) && s.isRecommended)
+        .toList();
+    return <SeriesModel>[...matching, ...rest];
+  }
+
   static List<NotificationItemModel> _seedNotifications() {
     return <NotificationItemModel>[
       NotificationItemModel(
@@ -585,6 +717,23 @@ class ReelGathaAppState extends ChangeNotifier {
         type: 'new_episode',
         seriesId: 'series_hyderabad_heir',
         createdAt: DateTime(2026, 12, 28, 18, 30),
+      ),
+      NotificationItemModel(
+        id: 'notif_membership',
+        title: 'Optional ₹699/mo Premium Plan Info',
+        body:
+            'Enjoy ad-free streaming when Play Billing connects in Phase 5. Cancel anytime.',
+        type: 'membership',
+        createdAt: DateTime(2026, 12, 29, 6, 45),
+      ),
+      NotificationItemModel(
+        id: 'notif_promo',
+        title: 'Introductory ₹2 Full Series Pass',
+        body:
+            'Unlock all episodes of your favourite drama permanently with a single ₹2 pass.',
+        type: 'promo',
+        seriesId: 'series_monsoon_contract',
+        createdAt: DateTime(2026, 12, 29, 7, 30),
       ),
       NotificationItemModel(
         id: 'notif_thriller',

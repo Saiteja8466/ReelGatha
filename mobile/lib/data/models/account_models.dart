@@ -5,6 +5,7 @@ class UserProfileModel {
     required this.fullName,
     required this.email,
     this.phoneNumber,
+    this.avatarIndex = 0,
     this.isGuest = true,
   });
 
@@ -12,14 +13,33 @@ class UserProfileModel {
   final String fullName;
   final String email;
   final String? phoneNumber;
+  final int avatarIndex;
   final bool isGuest;
 
   static const UserProfileModel guest = UserProfileModel(
     id: 'guest_local_preview',
     fullName: 'Guest Viewer',
     email: 'Sign in to sync across devices',
+    avatarIndex: 0,
     isGuest: true,
   );
+
+  UserProfileModel copyWith({
+    String? fullName,
+    String? email,
+    String? phoneNumber,
+    int? avatarIndex,
+    bool? isGuest,
+  }) {
+    return UserProfileModel(
+      id: id,
+      fullName: fullName ?? this.fullName,
+      email: email ?? this.email,
+      phoneNumber: phoneNumber ?? this.phoneNumber,
+      avatarIndex: avatarIndex ?? this.avatarIndex,
+      isGuest: isGuest ?? this.isGuest,
+    );
+  }
 }
 
 /// In-app notification matching PostgreSQL `notifications`.
@@ -100,27 +120,52 @@ class SupportTicketModel {
   final DateTime createdAt;
 }
 
-/// User playback & streaming preferences.
+/// User playback, theme, notification, and privacy preferences.
 class PlaybackSettingsModel {
   const PlaybackSettingsModel({
     this.autoPlayNextEpisode = true,
     this.preferredQuality = 'Auto',
     this.wifiOnlyStreaming = false,
+    this.amoledHighContrast = false,
+    this.notifyNewEpisodes = true,
+    this.notifyMembership = true,
+    this.notifyPromotions = true,
+    this.saveWatchHistory = true,
+    this.personalizedRecommendations = true,
   });
 
   final bool autoPlayNextEpisode;
   final String preferredQuality;
   final bool wifiOnlyStreaming;
+  final bool amoledHighContrast;
+  final bool notifyNewEpisodes;
+  final bool notifyMembership;
+  final bool notifyPromotions;
+  final bool saveWatchHistory;
+  final bool personalizedRecommendations;
 
   PlaybackSettingsModel copyWith({
     bool? autoPlayNextEpisode,
     String? preferredQuality,
     bool? wifiOnlyStreaming,
+    bool? amoledHighContrast,
+    bool? notifyNewEpisodes,
+    bool? notifyMembership,
+    bool? notifyPromotions,
+    bool? saveWatchHistory,
+    bool? personalizedRecommendations,
   }) {
     return PlaybackSettingsModel(
       autoPlayNextEpisode: autoPlayNextEpisode ?? this.autoPlayNextEpisode,
       preferredQuality: preferredQuality ?? this.preferredQuality,
       wifiOnlyStreaming: wifiOnlyStreaming ?? this.wifiOnlyStreaming,
+      amoledHighContrast: amoledHighContrast ?? this.amoledHighContrast,
+      notifyNewEpisodes: notifyNewEpisodes ?? this.notifyNewEpisodes,
+      notifyMembership: notifyMembership ?? this.notifyMembership,
+      notifyPromotions: notifyPromotions ?? this.notifyPromotions,
+      saveWatchHistory: saveWatchHistory ?? this.saveWatchHistory,
+      personalizedRecommendations:
+          personalizedRecommendations ?? this.personalizedRecommendations,
     );
   }
 }

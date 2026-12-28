@@ -26,7 +26,7 @@ class AppStrings {
     _ => 'Every Reel Has a Story.',
   };
 
-  String get sampleModeBadge => 'SAMPLE CATALOG • PHASE 1 PREVIEW';
+  String get sampleModeBadge => 'SAMPLE CATALOG • PREVIEW MODE';
   String get homeTab => switch (languageCode) {
     'te' => 'హోమ్',
     'hi' => 'होम',

@@ -8,7 +8,8 @@ import 'package:reelgatha/features/episodes/episode_list_screen.dart';
 import 'package:reelgatha/features/player/video_player_screen.dart';
 import 'package:reelgatha/features/series/series_details_screen.dart';
 
-/// Swipeable Instagram-Reels-style vertical short-drama teaser feed.
+/// Swipeable Instagram-Reels-style vertical short-drama feed with creator follow,
+/// like, bookmark, share, and full-player launch.
 class VerticalFeedScreen extends StatefulWidget {
   const VerticalFeedScreen({
     super.key,
@@ -53,6 +54,58 @@ class _VerticalFeedScreenState extends State<VerticalFeedScreen> {
     );
   }
 
+  void _showShareSheet(BuildContext context, SeriesModel series) {
+    final title = series.localizedTitle(widget.appState.languageCode);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.charcoalCard,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Share "$title"',
+                style: Theme.of(sheetContext).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Deep link ready for Phase 3 sharing:\nhttps://reelgatha.in/series/${series.id}',
+                style: Theme.of(sheetContext).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () {
+                    Navigator.of(sheetContext).pop();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Share preview ready for $title')),
+                    );
+                  },
+                  icon: const Icon(Icons.share_rounded),
+                  label: const Text('Copy Drama Link'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _formatCount(int count) {
+    if (count >= 1000) {
+      return '${(count / 1000).toStringAsFixed(1)}K';
+    }
+    return '$count';
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -71,6 +124,11 @@ class _VerticalFeedScreenState extends State<VerticalFeedScreen> {
               final series = seriesList[index];
               final title = series.localizedTitle(widget.appState.languageCode);
               final inWatchlist = widget.appState.isInWatchlist(series.id);
+              final isLiked = widget.appState.isSeriesLiked(series.id);
+              final isFollowing = widget.appState.isFollowingCreator(
+                series.creatorId,
+              );
+              final likes = widget.appState.displayLikesCount(series);
 
               return Stack(
                 fit: StackFit.expand,
@@ -91,7 +149,7 @@ class _VerticalFeedScreenState extends State<VerticalFeedScreen> {
                     ),
                   ),
 
-                  // Top feed header
+                  // Top header
                   Positioned(
                     top: MediaQuery.paddingOf(context).top + 10,
                     left: 16,
@@ -99,47 +157,68 @@ class _VerticalFeedScreenState extends State<VerticalFeedScreen> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.obsidian.withValues(alpha: 0.75),
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(color: AppColors.goldBorder),
-                          ),
-                          child: Text(
-                            widget.isActiveTab
-                                ? 'REELS FEED • SWIPE UP'
-                                : 'REELS FEED',
-                            style: const TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.8,
-                              color: AppColors.goldBright,
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.obsidian.withValues(alpha: 0.78),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: AppColors.goldBorder),
+                            ),
+                            child: Text(
+                              widget.isActiveTab
+                                  ? 'REELS FEED • SWIPE UP'
+                                  : 'REELS FEED',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.8,
+                                color: AppColors.goldBright,
+                              ),
                             ),
                           ),
                         ),
-                        Text(
-                          '${_activeIndex + 1} / ${seriesList.length}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white70,
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            '${_activeIndex + 1} / ${seriesList.length} • ${series.viewsLabel}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.end,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white70,
+                            ),
                           ),
                         ),
                       ],
                     ),
                   ),
 
-                  // Right vertical action stack
+                  // Right vertical engagement stack (48x48+ touch targets)
                   Positioned(
-                    right: 14,
-                    bottom: 34,
+                    right: 12,
+                    bottom: 28,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        _FeedActionIcon(
+                          icon: isLiked
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
+                          label: _formatCount(likes),
+                          highlight: isLiked,
+                          activeColor: AppColors.crimson,
+                          onTap: () =>
+                              widget.appState.toggleLikeSeries(series.id),
+                        ),
+                        const SizedBox(height: 12),
                         _FeedActionIcon(
                           icon: inWatchlist
                               ? Icons.bookmark_rounded
@@ -149,7 +228,7 @@ class _VerticalFeedScreenState extends State<VerticalFeedScreen> {
                           onTap: () =>
                               widget.appState.toggleWatchlist(series.id),
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 12),
                         _FeedActionIcon(
                           icon: Icons.view_list_rounded,
                           label: '${series.totalEpisodes} Eps',
@@ -164,34 +243,61 @@ class _VerticalFeedScreenState extends State<VerticalFeedScreen> {
                             );
                           },
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 12),
                         _FeedActionIcon(
-                          icon: Icons.info_outline_rounded,
-                          label: 'Details',
-                          onTap: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => SeriesDetailsScreen(
-                                  series: series,
-                                  appState: widget.appState,
-                                ),
-                              ),
-                            );
-                          },
+                          icon: Icons.share_outlined,
+                          label: 'Share',
+                          onTap: () => _showShareSheet(context, series),
                         ),
                       ],
                     ),
                   ),
 
-                  // Bottom overlay metadata + watch Ep 1 CTA
+                  // Bottom creator + drama overlay
                   Positioned(
                     left: 16,
                     right: 84,
-                    bottom: 24,
+                    bottom: 22,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                series.creatorHandle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton(
+                              onPressed: () => widget.appState
+                                  .toggleFollowCreator(series.creatorId),
+                              style: OutlinedButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                backgroundColor: isFollowing
+                                    ? AppColors.goldSurface
+                                    : Colors.black54,
+                              ),
+                              child: Text(
+                                isFollowing ? 'Following' : 'Follow',
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
@@ -202,7 +308,7 @@ class _VerticalFeedScreenState extends State<VerticalFeedScreen> {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            'EP 1–${series.freeEpisodesCount} FREE • ${series.genreName.toUpperCase()}',
+                            'EP 1 OF ${series.totalEpisodes} • EP 1–${series.freeEpisodesCount} FREE • ${series.genreName.toUpperCase()}',
                             style: const TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.w800,
@@ -211,13 +317,25 @@ class _VerticalFeedScreenState extends State<VerticalFeedScreen> {
                           ),
                         ),
                         const SizedBox(height: 8),
-                        Text(
-                          title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.headlineSmall,
+                        GestureDetector(
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => SeriesDetailsScreen(
+                                  series: series,
+                                  appState: widget.appState,
+                                ),
+                              ),
+                            );
+                          },
+                          child: Text(
+                            title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.headlineSmall,
+                          ),
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 4),
                         Text(
                           series.description,
                           maxLines: 2,
@@ -228,7 +346,11 @@ class _VerticalFeedScreenState extends State<VerticalFeedScreen> {
                         ElevatedButton.icon(
                           onPressed: () => _playFirstEpisode(series),
                           icon: const Icon(Icons.play_arrow_rounded),
-                          label: const Text('Watch Episode 1 Full-Screen'),
+                          label: const Text(
+                            'Watch Ep 1',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ],
                     ),
@@ -249,32 +371,35 @@ class _FeedActionIcon extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.highlight = false,
+    this.activeColor = AppColors.goldBright,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final bool highlight;
+  final Color activeColor;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return InkWell(
       onTap: onTap,
+      borderRadius: BorderRadius.circular(24),
       child: Column(
         children: [
           Container(
-            width: 46,
-            height: 46,
+            width: 48,
+            height: 48,
             decoration: BoxDecoration(
-              color: AppColors.obsidian.withValues(alpha: 0.72),
+              color: AppColors.obsidian.withValues(alpha: 0.75),
               shape: BoxShape.circle,
               border: Border.all(
-                color: highlight ? AppColors.goldBright : AppColors.borderSubtle,
+                color: highlight ? activeColor : AppColors.borderSubtle,
               ),
             ),
             child: Icon(
               icon,
-              color: highlight ? AppColors.goldBright : Colors.white,
+              color: highlight ? activeColor : Colors.white,
             ),
           ),
           const SizedBox(height: 4),

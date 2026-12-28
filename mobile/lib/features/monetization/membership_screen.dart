@@ -1,23 +1,24 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/theme/app_colors.dart';
 import 'package:reelgatha/core/constants/app_constants.dart';
+import 'package:reelgatha/core/widgets/responsive_center.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
 
-/// Optional ₹699/month Premium Membership disclosure & Play Billing readiness page.
+/// Optional ₹699/month Premium Membership, episode unlock comparison, and cancellation UI.
 class MembershipScreen extends StatelessWidget {
   const MembershipScreen({super.key, required this.appState});
 
   final ReelGathaAppState appState;
 
-  void _showPendingBillingNotice(BuildContext context) {
+  void _showPendingBillingNotice(BuildContext context, String title) {
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: AppColors.charcoalCard,
-        title: const Text('Google Play Billing Not Active Yet'),
+        title: Text(title),
         content: const Text(
-          'Optional ReelGatha Premium (₹699/month) connects to Google Play Billing and backend receipt verification in Phase 5.\n\n'
-          'No charges are collected during preview mode, and you are never auto-enrolled.',
+          'Google Play Billing and backend receipt verification activate in Phase 5.\n\n'
+          'No charges are collected in preview mode, and you are never automatically enrolled into any subscription.',
         ),
         actions: [
           TextButton(
@@ -34,9 +35,10 @@ class MembershipScreen extends StatelessWidget {
     final readiness = appState.monetizationRepository.getReadiness();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('ReelGatha Premium')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      appBar: AppBar(title: const Text('ReelGatha Premium & Plans')),
+      body: ResponsiveCenter(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
         children: [
           Container(
             padding: const EdgeInsets.all(20),
@@ -74,30 +76,31 @@ class MembershipScreen extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 18),
           Text(
-            'Configurable Member Benefits',
+            'Compare Unlock Options',
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: 10),
-          const _BenefitTile(
-            icon: Icons.block_rounded,
-            title: 'Ad-Free Viewing',
-            subtitle:
-                'Removes feed, native, and episode-break advertisements while active.',
+          const _PlanCompareTile(
+            title: 'Free + Rewarded Ads',
+            price: '₹0',
+            detail:
+                'First 6 episodes free on every series + 10 rewarded ad unlocks per day (midnight IST reset).',
           ),
-          const _BenefitTile(
-            icon: Icons.workspace_premium_rounded,
-            title: 'All Premium Series & Episodes',
-            subtitle:
-                'Instant access to every episode across participating ReelGatha originals.',
+          _PlanCompareTile(
+            title: 'Single Series Unlock (Introductory)',
+            price: '₹${readiness.seriesUnlockPriceInr} one-time',
+            detail:
+                'Permanent access to all episodes of one selected series. Never auto-renews.',
           ),
-          const _BenefitTile(
-            icon: Icons.auto_awesome_rounded,
-            title: 'Exclusive Content',
-            subtitle: 'Early premiere access to upcoming Indian short dramas.',
+          _PlanCompareTile(
+            title: 'ReelGatha Premium Membership',
+            price: '₹${readiness.monthlyMembershipPriceInr}/mo',
+            detail:
+                'Ad-free viewing, premium series, premium episodes & early exclusive access.',
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -109,7 +112,7 @@ class MembershipScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Renewal & Cancellation Disclosure',
+                  'Renewal & Cancellation UI',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: 8),
@@ -117,15 +120,30 @@ class MembershipScreen extends StatelessWidget {
                   '• Price: ₹${AppConstants.monthlyMembershipPriceInr} INR billed monthly via Google Play Billing.\n'
                   '• Renewal date is shown explicitly before confirming purchase.\n'
                   '• Cancel anytime inside Google Play Subscriptions or Account Settings with zero penalty.\n'
-                  '• Access is verified server-side; refunds revoke membership immediately.',
+                  '• Refunds and chargebacks sync directly with backend entitlement checks.',
                   style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _showPendingBillingNotice(
+                      context,
+                      'Subscription Cancellation & Management',
+                    ),
+                    icon: const Icon(Icons.manage_accounts_outlined, size: 18),
+                    label: const Text('Manage / Cancel Subscription'),
+                  ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 18),
           ElevatedButton.icon(
-            onPressed: () => _showPendingBillingNotice(context),
+            onPressed: () => _showPendingBillingNotice(
+              context,
+              'Google Play Billing Not Active Yet',
+            ),
             icon: const Icon(Icons.verified_user_outlined),
             label: Text(
               readiness.isPlayBillingConfigured
@@ -134,21 +152,22 @@ class MembershipScreen extends StatelessWidget {
             ),
           ),
         ],
+        ),
       ),
     );
   }
 }
 
-class _BenefitTile extends StatelessWidget {
-  const _BenefitTile({
-    required this.icon,
+class _PlanCompareTile extends StatelessWidget {
+  const _PlanCompareTile({
     required this.title,
-    required this.subtitle,
+    required this.price,
+    required this.detail,
   });
 
-  final IconData icon;
   final String title;
-  final String subtitle;
+  final String price;
+  final String detail;
 
   @override
   Widget build(BuildContext context) {
@@ -161,20 +180,29 @@ class _BenefitTile extends StatelessWidget {
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: AppColors.borderSubtle),
         ),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, color: AppColors.goldBright),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 2),
-                  Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
-                ],
-              ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                Text(
+                  price,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.goldBright,
+                  ),
+                ),
+              ],
             ),
+            const SizedBox(height: 4),
+            Text(detail, style: Theme.of(context).textTheme.bodySmall),
           ],
         ),
       ),

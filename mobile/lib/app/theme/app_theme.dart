@@ -6,7 +6,8 @@ import 'package:reelgatha/app/theme/app_typography.dart';
 class AppTheme {
   const AppTheme._();
 
-  static ThemeData get darkTheme {
+  static ThemeData buildDarkTheme({bool amoledBlack = false}) {
+    final bg = amoledBlack ? Colors.black : AppColors.obsidian;
     const colorScheme = ColorScheme.dark(
       primary: AppColors.goldBright,
       onPrimary: AppColors.obsidian,
@@ -24,10 +25,10 @@ class AppTheme {
       useMaterial3: true,
       brightness: Brightness.dark,
       colorScheme: colorScheme,
-      scaffoldBackgroundColor: AppColors.obsidian,
+      scaffoldBackgroundColor: bg,
       textTheme: AppTypography.textTheme,
-      appBarTheme: const AppBarTheme(
-        backgroundColor: AppColors.obsidian,
+      appBarTheme: AppBarTheme(
+        backgroundColor: bg,
         foregroundColor: AppColors.textPrimary,
         elevation: 0,
         scrolledUnderElevation: 0,

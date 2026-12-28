@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/theme/app_colors.dart';
+import 'package:reelgatha/core/widgets/cinematic_error_state.dart';
+import 'package:reelgatha/core/widgets/cinematic_loader.dart';
 import 'package:reelgatha/core/widgets/drama_poster_art.dart';
 import 'package:reelgatha/data/models/episode_model.dart';
 import 'package:reelgatha/data/models/series_model.dart';
@@ -35,6 +37,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   VideoPlaybackDescriptor? _playbackDescriptor;
 
   bool _isPlaying = true;
+  bool _isLoadingStream = true;
+  String? _streamError;
   late int _positionSeconds;
   late String _selectedQuality;
   double _playbackSpeed = 1.0;
@@ -78,13 +82,27 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   }
 
   Future<void> _resolveStreamAndStart() async {
-    final descriptor = await widget.appState.videoStreamRepository
-        .resolvePlayback(_currentEpisode);
-    if (!mounted) return;
     setState(() {
-      _playbackDescriptor = descriptor;
+      _isLoadingStream = true;
+      _streamError = null;
     });
-    _startTicker();
+    try {
+      final descriptor = await widget.appState.videoStreamRepository
+          .resolvePlayback(_currentEpisode);
+      if (!mounted) return;
+      setState(() {
+        _playbackDescriptor = descriptor;
+        _isLoadingStream = false;
+      });
+      _startTicker();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _streamError = 'Unable to prepare episode playback: $error';
+        _isLoadingStream = false;
+        _isPlaying = false;
+      });
+    }
   }
 
   void _startTicker() {
@@ -455,9 +473,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                   ),
                 ),
 
-                // Center preview playback indicator & honest streaming badge
+                // Center preview playback indicator, loading, or error recovery state
                 Center(
-                  child: Container(
+                  child: _isLoadingStream
+                      ? const CinematicLoader(label: 'Preparing stream...')
+                      : _streamError != null
+                      ? CinematicErrorState(
+                          title: 'Playback Unavailable',
+                          message: _streamError!,
+                          onRetry: _resolveStreamAndStart,
+                        )
+                      : Container(
                     margin: const EdgeInsets.symmetric(horizontal: 28),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 18,

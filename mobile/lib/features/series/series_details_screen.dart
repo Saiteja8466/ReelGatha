@@ -4,6 +4,7 @@ import 'package:reelgatha/core/constants/app_strings.dart';
 import 'package:reelgatha/core/widgets/cinematic_error_state.dart';
 import 'package:reelgatha/core/widgets/cinematic_loader.dart';
 import 'package:reelgatha/core/widgets/drama_poster_art.dart';
+import 'package:reelgatha/core/widgets/responsive_center.dart';
 import 'package:reelgatha/data/models/episode_model.dart';
 import 'package:reelgatha/data/models/series_model.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
@@ -168,6 +169,21 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
                 expandedHeight: 300,
                 pinned: true,
                 backgroundColor: AppColors.obsidian,
+                leading: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: CircleAvatar(
+                    backgroundColor: AppColors.obsidian.withValues(alpha: 0.72),
+                    child: IconButton(
+                      tooltip: 'Back',
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(
+                        Icons.arrow_back_rounded,
+                        color: AppColors.textPrimary,
+                        size: 20,
+                      ),
+                    ),
+                  ),
+                ),
                 flexibleSpace: FlexibleSpaceBar(
                   background: Stack(
                     fit: StackFit.expand,
@@ -182,14 +198,18 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
                         imageUrl: widget.series.bannerUrl,
                         isBanner: true,
                         showTitleOverlay: false,
+                        showTopBadges: false,
+                        borderRadius: 0,
                       ),
                       Positioned(
                         left: 16,
                         right: 16,
                         bottom: 16,
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
+                        child: ResponsiveCenter(
+                          maxWidth: 860,
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
                             SizedBox(
                               width: 96,
                               height: 140,
@@ -291,6 +311,7 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
                               ),
                             ),
                           ],
+                          ),
                         ),
                       ),
                     ],
@@ -298,10 +319,14 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
                 ),
               ),
 
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-                sliver: SliverList(
-                  delegate: SliverChildListDelegate([
+              SliverToBoxAdapter(
+                child: ResponsiveCenter(
+                  maxWidth: 860,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                     // Primary actions
                     Row(
                       children: [
@@ -440,7 +465,9 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
                             onTap: () => _openEpisodePlayer(ep),
                           ),
                         ),
-                  ]),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ],

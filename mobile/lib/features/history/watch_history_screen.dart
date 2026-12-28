@@ -178,10 +178,25 @@ class WatchHistoryScreen extends StatelessWidget {
                                 ],
                               ),
                             ),
-                            const Icon(
-                              Icons.play_circle_outline_rounded,
-                              color: AppColors.goldBright,
-                              size: 28,
+                            IconButton(
+                              tooltip: 'Resume episode',
+                              onPressed: () =>
+                                  _resumeEpisode(context, series, item),
+                              icon: const Icon(
+                                Icons.play_circle_outline_rounded,
+                                color: AppColors.goldBright,
+                                size: 28,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Remove from history',
+                              onPressed: () => appState
+                                  .removeWatchHistoryItem(item.seriesId),
+                              icon: const Icon(
+                                Icons.close_rounded,
+                                color: AppColors.textMuted,
+                                size: 20,
+                              ),
                             ),
                           ],
                         ),

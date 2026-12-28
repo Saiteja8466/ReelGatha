@@ -68,3 +68,27 @@
 - `flutter test`: **13 / 13 tests passed** (`catalog_repository_test.dart`, `entitlement_evaluator_test.dart`, `widget_test.dart`).
 - `flutter build web`: `√ Built build\web` (HTTP 200 verified).
 - `flutter build apk --debug`: `√ Built build\app\outputs\flutter-apk\app-debug.apk` (`163,563,848` bytes).
+
+## Entry 003 — Phase 2 Complete UI Polish, Multi-Viewport Verification & Visual QA
+**Date:** 2026-12-29  
+
+### What Was Completed
+1. Created safe checkpoint tag `phase-2-start-checkpoint` on `8526124`.
+2. Added remaining Phase 2 sub-features & screens:
+   - Upgraded `OnboardingScreen` to 4 steps including **Interest & Favourite Genres selection** (feeding personalized Home recommendations).
+   - Added `ForgotPasswordScreen`, `OtpVerificationScreen`, and Google Sign-In UI preview on `LoginScreen`/`RegisterScreen`.
+   - Upgraded `VerticalFeedScreen` with creator handle + **Follow/Following**, **Like** counter, **Share** bottom sheet, and `48x48` accessible touch targets.
+   - Added explicit stream loading (`CinematicLoader`) & error recovery (`CinematicErrorState`) to `VideoPlayerScreen`.
+   - Upgraded `SearchScreen` with quick search suggestions and Trending Now shelf when idle; added single-item removal to `WatchHistoryScreen`; added category filter chips and membership/promo alerts to `NotificationsScreen`.
+   - Added `EditProfileScreen` (display name, phone, avatar accent), Favourite Genres chips on `ProfileScreen`, plan comparison + cancellation UI on `MembershipScreen`, `LegalDocumentScreen` (Terms & Conditions + Privacy Policy), AMOLED pure-black theme toggle, Notification & Privacy settings, Contact Support info (`support@reelgatha.in`), and Sign Out confirmation dialogs.
+3. Performed multi-viewport automated testing (`320x568`, `390x844`, `430x932`, `820x1180`) and live Chrome visual inspection at `1280x800` & `390x844`:
+   - Fixed phone-width overflows on `ReelGathaWordmark`, `HomeScreen` AppBar, `FeaturedBannerCarousel`, `VerticalFeedScreen`, and `SettingsScreen`.
+   - Fixed desktop visual issues caught in live browser inspection: eliminated Back button vs badge overlap on `SeriesDetailsScreen`, fixed asymmetric left whitespace in desktop `FeaturedBannerCarousel`, added `ResponsiveCenter` constraints on wide screens, and improved preview banner text contrast.
+4. Generated Phase 2 documentation (`PHASE_2_IMPLEMENTATION_REPORT.md`, `PHASE_2_TEST_REPORT.md`, `PHASE_2_REMAINING_WORK.md`) and updated `PROJECT_ROADMAP.md`.
+
+### Final Verification Results
+- `flutter pub get`: Clean dependency resolution (`shared_preferences: ^2.5.6`).
+- `flutter analyze`: `No issues found! (ran in 3.5s)`
+- `flutter test`: **19 / 19 tests passed** (`catalog_repository_test.dart`, `entitlement_evaluator_test.dart`, `widget_test.dart`, `responsive_layouts_test.dart`).
+- `flutter build web --no-tree-shake-icons`: `√ Built build\web` (`main.dart.js` = `3,037,018` bytes; visually verified in Chrome).
+- `flutter build apk --debug`: `√ Built build\app\outputs\flutter-apk\app-debug.apk` (`163,606,292` bytes).

@@ -15,6 +15,11 @@ abstract class AuthRepository {
     required String phoneNumber,
     required String password,
   });
+  Future<void> requestPasswordReset({required String email});
+  Future<bool> verifyOtp({
+    required String destination,
+    required String otpCode,
+  });
   Future<void> signOut();
 }
 
@@ -54,6 +59,17 @@ class LocalPreviewAuthRepository implements AuthRepository {
       phoneNumber: phoneNumber.trim(),
       isGuest: false,
     );
+  }
+
+  @override
+  Future<void> requestPasswordReset({required String email}) async {}
+
+  @override
+  Future<bool> verifyOtp({
+    required String destination,
+    required String otpCode,
+  }) async {
+    return otpCode.trim().length == 6;
   }
 
   @override

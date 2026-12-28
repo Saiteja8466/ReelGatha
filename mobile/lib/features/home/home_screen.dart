@@ -173,7 +173,7 @@ class HomeScreen extends StatelessWidget {
         final popular = filtered.where((s) => s.isPopular).toList();
         final trending = filtered.where((s) => s.isTrending).toList();
         final recentlyAdded = filtered.where((s) => s.isRecentlyAdded).toList();
-        final recommended = filtered.where((s) => s.isRecommended).toList();
+        final recommended = appState.personalizedRecommendations;
         final continueWatching = appState.watchHistory;
         final unreadCount = appState.unreadNotificationCount;
 
@@ -222,6 +222,10 @@ class HomeScreen extends StatelessWidget {
               ),
               TextButton.icon(
                 onPressed: () => _showLanguagePicker(context),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                ),
                 icon: const Icon(
                   Icons.translate_rounded,
                   size: 16,
@@ -264,7 +268,11 @@ class HomeScreen extends StatelessWidget {
                         Expanded(
                           child: Text(
                             '${strings.sampleModeBadge} • ${strings.tagline}',
-                            style: Theme.of(context).textTheme.bodySmall,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textSecondary,
+                              fontWeight: FontWeight.w500,
+                            ),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
