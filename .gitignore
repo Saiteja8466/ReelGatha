@@ -12,22 +12,47 @@ desktop.ini
 # Environment & Secrets (NEVER commit secrets)
 .env
 .env.*
+*.env.local
+!**/.env.example
 !.env.example
 *.pem
 *.key
+*.p12
 *.jks
 *.keystore
 key.properties
+service-account*.json
+*credentials*.json
 google-services.json
 GoogleService-Info.plist
 
+# Local Databases & Temporary Files
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.tmp
+*.temp
+*.bak
+* - Copy*
+
+# Generated Binaries & Archives
+*.apk
+*.aab
+*.ipa
+*.symbols
+*.app.dSYM/
+
 # Flutter / Dart (mobile/)
 mobile/.dart_tool/
+**/.dart_tool/
 mobile/.flutter-plugins
 mobile/.flutter-plugins-dependencies
 mobile/.packages
 mobile/.pub-preload-cache/
 mobile/build/
+**/build/
 mobile/**/.gradle/
 mobile/android/local.properties
 mobile/android/.gradle/
@@ -42,6 +67,7 @@ mobile/ios/Flutter/Flutter.podspec
 *.log
 
 # Next.js / Node.js (admin/)
+**/node_modules/
 admin/node_modules/
 admin/.next/
 admin/out/
@@ -50,6 +76,7 @@ admin/npm-debug.log*
 admin/yarn-debug.log*
 admin/yarn-error.log*
 admin/.tsbuildinfo
+*.tsbuildinfo
 
 # Supabase (supabase/)
 supabase/.branches/
