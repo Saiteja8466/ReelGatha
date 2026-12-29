@@ -531,6 +531,7 @@ set search_path = pg_catalog, public
 as $$
 declare
   v_tx public.payment_transactions%rowtype;
+  v_series public.series%rowtype;
 begin
   select *
     into v_tx
@@ -547,6 +548,26 @@ begin
 
   if v_tx.transaction_type <> 'series_purchase' then
     raise exception 'Invalid series purchase: transaction_type must be series_purchase';
+  end if;
+
+  if tg_op = 'INSERT' then
+    select *
+      into v_series
+    from public.series s
+    where s.id = new.series_id;
+
+    if not found then
+      raise exception 'Invalid series purchase: series % does not exist', new.series_id;
+    end if;
+
+    if v_tx.currency is distinct from 'INR' then
+      raise exception 'Invalid series purchase currency: expected INR, got %', coalesce(v_tx.currency, '<null>');
+    end if;
+
+    if v_tx.amount_paise is distinct from v_series.series_price_paise then
+      raise exception 'Invalid series purchase amount: expected % paise for series %, got %',
+        v_series.series_price_paise, new.series_id, v_tx.amount_paise;
+    end if;
   end if;
 
   -- Lock expires_at to exact 24 hours from purchased_at
@@ -902,6 +923,7 @@ security definer
 set search_path = pg_catalog, public
 as $$
 declare
+  v_series public.series%rowtype;
   v_tx public.payment_transactions%rowtype;
   v_existing public.series_purchases%rowtype;
   v_created public.series_purchases%rowtype;
@@ -909,6 +931,15 @@ declare
 begin
   if p_user_id is null or p_series_id is null or p_transaction_id is null then
     raise exception 'p_user_id, p_series_id, and p_transaction_id are required';
+  end if;
+
+  select *
+    into v_series
+  from public.series s
+  where s.id = p_series_id;
+
+  if not found then
+    raise exception 'Series % does not exist', p_series_id;
   end if;
 
   select *
@@ -927,6 +958,15 @@ begin
 
   if v_tx.transaction_type <> 'series_purchase' or v_tx.status <> 'verified' then
     raise exception 'Payment transaction must be verified series_purchase before granting access';
+  end if;
+
+  if v_tx.currency is distinct from 'INR' then
+    raise exception 'Invalid payment currency: expected INR, got %', coalesce(v_tx.currency, '<null>');
+  end if;
+
+  if v_tx.amount_paise is distinct from v_series.series_price_paise then
+    raise exception 'Payment amount mismatch: expected % paise for series %, got %',
+      v_series.series_price_paise, p_series_id, v_tx.amount_paise;
   end if;
 
   select *

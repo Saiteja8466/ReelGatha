@@ -308,6 +308,23 @@ def validate() -> int:
     checks.append(("asia/kolkata" in grant_ad_span and "v_used >= 10" in grant_ad_span, "grant_rewarded_ad_unlock_server missing Asia/Kolkata 10/day enforcement"))
     checks.append(("for update" in grant_ad_span, "grant_rewarded_ad_unlock_server missing row lock FOR UPDATE"))
 
+    # Verify grant_series_purchase_server explicitly validates series existence, INR currency,
+    # and amount_paise = series.series_price_paise BEFORE inserting into series_purchases
+    grant_sp_norm = re.sub(r"\s+", " ", funcs.get("grant_series_purchase_server", "").lower())
+    insert_pos = grant_sp_norm.find("insert into public.series_purchases")
+    series_pos = grant_sp_norm.find("from public.series s where s.id = p_series_id")
+    currency_pos = grant_sp_norm.find("v_tx.currency is distinct from 'inr'")
+    amount_pos = grant_sp_norm.find("v_tx.amount_paise is distinct from v_series.series_price_paise")
+    checks.append((insert_pos != -1, "grant_series_purchase_server missing INSERT INTO public.series_purchases"))
+    checks.append((series_pos != -1 and series_pos < insert_pos, "grant_series_purchase_server must verify series existence before insert"))
+    checks.append((currency_pos != -1 and currency_pos < insert_pos, "grant_series_purchase_server must check currency = 'INR' before insert"))
+    checks.append((amount_pos != -1 and amount_pos < insert_pos, "grant_series_purchase_server must check amount_paise = series.series_price_paise before insert"))
+
+    # Verify guard_series_purchase_integrity also enforces currency & series price on INSERT
+    guard_sp_norm = re.sub(r"\s+", " ", funcs.get("guard_series_purchase_integrity", "").lower())
+    checks.append(("v_tx.currency is distinct from 'inr'" in guard_sp_norm, "guard_series_purchase_integrity missing INR currency check"))
+    checks.append(("v_tx.amount_paise is distinct from v_series.series_price_paise" in guard_sp_norm, "guard_series_purchase_integrity missing series_price_paise check"))
+
     # Verify no hardcoded secret-looking tokens
     checks.append(("service_role_key" not in raw_sql.lower() and "sk_live" not in raw_sql.lower(), "Potential secret key string found in migration"))
 

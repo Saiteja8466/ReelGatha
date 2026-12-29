@@ -125,3 +125,15 @@
 
 **Verification status:**
 - Verified SQL syntax heuristics, table/FK ordering, constraints, triggers, RLS isolation, and server-only RPC grants via `python supabase/scripts/validate_migration.py`. Not executed against a live PostgreSQL / Supabase database (no local `supabase`/`psql`/`docker` binary installed).
+
+
+---
+
+## Entry 006 — Series Purchase Price, Currency & Series Existence Hardening
+
+**What changed:**
+- Updated `grant_series_purchase_server(uuid, uuid, uuid)` and `guard_series_purchase_integrity()` (`INSERT`) in `supabase/migrations/202612290001_initial_schema.sql` to explicitly verify before inserting a `series_purchases` row:
+  1. Requested `p_series_id` exists in `public.series`.
+  2. `payment_transactions.currency = 'INR'`.
+  3. `payment_transactions.amount_paise = series.series_price_paise`.
+- Extended `supabase/scripts/validate_migration.py` to assert all three checks exist and execute strictly prior to `INSERT INTO public.series_purchases`.
