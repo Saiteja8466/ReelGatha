@@ -121,6 +121,7 @@ class ReelGathaAppState extends ChangeNotifier {
     AuthRepository? authRepository,
     VideoStreamRepository? videoStreamRepository,
     MonetizationRepository? monetizationRepository,
+    DateTime Function()? clock,
     bool initialOnboardingComplete = true,
   }) : repository = repository ?? SampleCatalogRepository(),
        _storage = storage ?? InMemoryKeyValueStorage(),
@@ -129,6 +130,7 @@ class ReelGathaAppState extends ChangeNotifier {
            videoStreamRepository ?? PreviewVideoStreamRepository(),
        monetizationRepository =
            monetizationRepository ?? PreviewMonetizationRepository(),
+       _clock = clock ?? DateTime.now,
        _hasCompletedOnboarding = initialOnboardingComplete {
     // Account-specific watch history and watchlist remain empty in Guest Mode.
     _watchHistory = <WatchProgressModel>[];
@@ -156,6 +158,7 @@ class ReelGathaAppState extends ChangeNotifier {
   final AuthRepository authRepository;
   final VideoStreamRepository videoStreamRepository;
   final MonetizationRepository monetizationRepository;
+  final DateTime Function() _clock;
 
   bool _isHydrated = false;
   bool _hasCompletedOnboarding;
@@ -177,7 +180,13 @@ class ReelGathaAppState extends ChangeNotifier {
   late List<NotificationItemModel> _notifications;
   final List<SupportTicketModel> _supportTickets = <SupportTicketModel>[];
   final List<PaymentTransactionModel> _transactions =
-      const <PaymentTransactionModel>[];
+      <PaymentTransactionModel>[];
+  MembershipSubscriptionModel _membership =
+      MembershipSubscriptionModel.inactive;
+  final List<SeriesPassModel> _seriesPasses = <SeriesPassModel>[];
+  final Set<String> _unlockedEpisodeIds = <String>{};
+  final Set<String> _processedAdVerificationIds = <String>{};
+  DailyAdQuotaState _dailyAdQuota = const DailyAdQuotaState();
 
   // Getters
   bool get isHydrated => _isHydrated;
@@ -185,6 +194,7 @@ class ReelGathaAppState extends ChangeNotifier {
   bool get isGuest => _userProfile.isGuest;
   bool get isAuthenticated => !_userProfile.isGuest;
   bool get isGuestSession => _isGuestSession && _userProfile.isGuest;
+  DateTime get currentTime => _clock();
   String get languageCode => _languageCode;
   String? get selectedGenreId => _selectedGenreId;
   UserProfileModel get userProfile => _userProfile;
@@ -204,7 +214,45 @@ class ReelGathaAppState extends ChangeNotifier {
   List<SupportTicketModel> get supportTickets =>
       List.unmodifiable(_supportTickets);
   List<PaymentTransactionModel> get transactions =>
-      isGuest ? const <PaymentTransactionModel>[] : _transactions;
+      isGuest ? const <PaymentTransactionModel>[] : List.unmodifiable(_transactions);
+  MembershipSubscriptionModel get membership =>
+      isGuest ? MembershipSubscriptionModel.inactive : _membership;
+  bool get hasActiveMembership =>
+      isAuthenticated && _membership.isActiveAt(_clock());
+  bool get isAdFreeUser =>
+      hasActiveMembership && _membership.benefits.adFree;
+  List<SeriesPassModel> get seriesPasses =>
+      isGuest ? const <SeriesPassModel>[] : List.unmodifiable(_seriesPasses);
+  Set<String> get unlockedEpisodeIds =>
+      isGuest ? const <String>{} : Set.unmodifiable(_unlockedEpisodeIds);
+
+  int get remainingAdUnlocksToday {
+    if (isGuest) return 0;
+    return IstQuotaCalculator.remainingDailyUnlocks(
+      now: _clock(),
+      lastQuotaDateIst: _dailyAdQuota.lastQuotaDateIst,
+      unlocksUsedOnRecordedDate: _dailyAdQuota.unlocksUsed,
+      maxDailyQuota: _dailyAdQuota.maxDailyQuota,
+    );
+  }
+
+  SeriesPassModel? activeSeriesPassFor(String seriesId) {
+    if (isGuest) return null;
+    final now = _clock();
+    SeriesPassModel? latestActive;
+    for (final pass in _seriesPasses) {
+      if (pass.seriesId == seriesId && pass.isActiveAt(now)) {
+        if (latestActive == null ||
+            pass.expiresAt.isAfter(latestActive.expiresAt)) {
+          latestActive = pass;
+        }
+      }
+    }
+    return latestActive;
+  }
+
+  bool hasActiveSeriesPass(String seriesId) =>
+      activeSeriesPassFor(seriesId) != null;
 
   /// Hydrates persisted preferences and any real non-guest session.
   /// Never restores a fake auth session or exposes account history/watchlist to guests.
@@ -370,6 +418,15 @@ class ReelGathaAppState extends ChangeNotifier {
     }
   }
 
+  void _clearMonetizationState() {
+    _membership = MembershipSubscriptionModel.inactive;
+    _seriesPasses.clear();
+    _unlockedEpisodeIds.clear();
+    _processedAdVerificationIds.clear();
+    _transactions.clear();
+    _dailyAdQuota = const DailyAdQuotaState();
+  }
+
   /// Starts a session-only Guest Mode experience without creating a fake account.
   void enterGuestMode() {
     _userProfile = UserProfileModel.guest;
@@ -377,6 +434,7 @@ class ReelGathaAppState extends ChangeNotifier {
     _hasCompletedOnboarding = true;
     _watchlistSeriesIds.clear();
     _watchHistory = <WatchProgressModel>[];
+    _clearMonetizationState();
     _storage.remove(_keyUserJson);
     notifyListeners();
   }
@@ -649,6 +707,7 @@ class ReelGathaAppState extends ChangeNotifier {
     _isGuestSession = true;
     _watchlistSeriesIds.clear();
     _watchHistory = <WatchProgressModel>[];
+    _clearMonetizationState();
     await _storage.remove(_keyUserJson);
     notifyListeners();
   }
@@ -731,6 +790,223 @@ class ReelGathaAppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Applies a server-verified 24-hour ₹2 series pass without affecting membership.
+  void applyServerVerifiedSeriesPass(
+    SeriesPassModel pass, {
+    PaymentTransactionModel? transaction,
+  }) {
+    if (isGuest) {
+      throw StateError('Authentication required to hold a series pass.');
+    }
+    if (repository.findSeriesById(pass.seriesId) == null) {
+      throw StateError('Unknown seriesId: ${pass.seriesId}');
+    }
+    if (pass.expiresAt.toUtc().difference(pass.purchasedAt.toUtc()) !=
+        AppConstants.seriesPassDuration) {
+      throw StateError('₹2 series pass must grant access for exact 24 hours.');
+    }
+    if (_seriesPasses.any((p) => p.transactionId == pass.transactionId)) {
+      throw StateError(
+        'Duplicate transaction_id ${pass.transactionId} cannot unlock another pass.',
+      );
+    }
+    _seriesPasses.add(pass);
+    if (transaction != null) {
+      _transactions.insert(0, transaction);
+    }
+    notifyListeners();
+  }
+
+  /// Updates an existing ₹2 pass status from backend sync (refund / revoke / expire).
+  void updateServerSeriesPassStatus({
+    required String transactionId,
+    required SeriesPassStatus status,
+    DateTime? revokedAt,
+  }) {
+    final index = _seriesPasses.indexWhere(
+      (p) => p.transactionId == transactionId,
+    );
+    if (index == -1) return;
+    _seriesPasses[index] = _seriesPasses[index].copyWith(
+      status: status,
+      revokedAt: revokedAt ?? (status == SeriesPassStatus.active ? null : _clock()),
+    );
+    notifyListeners();
+  }
+
+  /// Applies a server-verified subscription state (active, cancelled, expired, refunded).
+  void applyServerVerifiedMembership(
+    MembershipSubscriptionModel subscription, {
+    PaymentTransactionModel? transaction,
+  }) {
+    if (isGuest) {
+      throw StateError('Authentication required to hold membership.');
+    }
+    _membership = subscription;
+    if (transaction != null) {
+      _transactions.insert(0, transaction);
+    }
+    notifyListeners();
+  }
+
+  /// Applies one server-verified rewarded-ad episode unlock enforcing 10/day IST
+  /// limit, non-free validation, and duplicate adVerificationId rejection.
+  void applyServerVerifiedRewardedAdUnlock({
+    required SeriesModel series,
+    required EpisodeModel episode,
+    required String adVerificationId,
+  }) {
+    if (isGuest) {
+      throw StateError('Authentication required to unlock via rewarded ads.');
+    }
+    final cleanId = adVerificationId.trim();
+    if (cleanId.isEmpty) {
+      throw ArgumentError('adVerificationId is required.');
+    }
+    if (series.isPremiumOnly ||
+        episode.accessRule == EpisodeAccessRule.premiumOnly) {
+      throw StateError('Premium-only episodes require membership.');
+    }
+    if (episode.isFree || episode.episodeNumber <= series.freeEpisodesCount) {
+      throw StateError(
+        'Free episodes are already unlocked and must not consume ad quota.',
+      );
+    }
+    if (_processedAdVerificationIds.contains(cleanId)) {
+      throw StateError('Duplicate ad verification ID: $cleanId');
+    }
+    if (_unlockedEpisodeIds.contains(episode.id)) {
+      throw StateError('Episode ${episode.episodeNumber} is already unlocked.');
+    }
+
+    final now = _clock();
+    final todayKey = IstQuotaCalculator.istDateKey(now);
+    final remaining = IstQuotaCalculator.remainingDailyUnlocks(
+      now: now,
+      lastQuotaDateIst: _dailyAdQuota.lastQuotaDateIst,
+      unlocksUsedOnRecordedDate: _dailyAdQuota.unlocksUsed,
+      maxDailyQuota: _dailyAdQuota.maxDailyQuota,
+    );
+    if (remaining <= 0) {
+      throw StateError(
+        'Daily rewarded-ad limit (${AppConstants.maxRewardedAdsPerDay}/day IST) reached.',
+      );
+    }
+
+    final nextUsed =
+        _dailyAdQuota.lastQuotaDateIst == todayKey
+            ? _dailyAdQuota.unlocksUsed + 1
+            : 1;
+    _dailyAdQuota = DailyAdQuotaState(
+      lastQuotaDateIst: todayKey,
+      unlocksUsed: nextUsed,
+      maxDailyQuota: AppConstants.maxRewardedAdsPerDay,
+    );
+    _processedAdVerificationIds.add(cleanId);
+    _unlockedEpisodeIds.add(episode.id);
+    notifyListeners();
+  }
+
+  /// Sends a Play Billing ₹2 series purchase token to the backend verification contract.
+  Future<ServerPurchaseVerificationResult> requestSeriesPassPurchase({
+    required SeriesModel series,
+    required String purchaseToken,
+    required String providerTransactionId,
+  }) async {
+    if (isGuest) {
+      return const ServerPurchaseVerificationResult(
+        isVerified: false,
+        isTestEnvironment: true,
+        message: 'Login required before purchasing a ₹2 series pass.',
+      );
+    }
+    final result = await monetizationRepository.verifySeriesPassPurchase(
+      PlayBillingPurchaseTokenRequest(
+        productId: AppConstants.seriesPassProductId,
+        purchaseToken: purchaseToken,
+        providerTransactionId: providerTransactionId,
+        purchaseType: BillingPurchaseType.oneTimeSeriesPass,
+        seriesId: series.id,
+        userConsentAccepted: true,
+      ),
+    );
+    if (result.isVerified && result.verifiedSeriesPass != null) {
+      applyServerVerifiedSeriesPass(
+        result.verifiedSeriesPass!,
+        transaction: result.transaction,
+      );
+    }
+    return result;
+  }
+
+  /// Sends a ₹699/mo subscription token only with explicit opt-in user consent.
+  Future<ServerPurchaseVerificationResult> requestMembershipPurchase({
+    required bool userConsentAccepted,
+    required String purchaseToken,
+    required String providerTransactionId,
+  }) async {
+    if (isGuest) {
+      return const ServerPurchaseVerificationResult(
+        isVerified: false,
+        isTestEnvironment: true,
+        message: 'Login required before subscribing to Premium Membership.',
+      );
+    }
+    if (!userConsentAccepted) {
+      return const ServerPurchaseVerificationResult(
+        isVerified: false,
+        isTestEnvironment: true,
+        message: 'Explicit recurring billing consent is required.',
+      );
+    }
+    final result = await monetizationRepository.verifyMembershipPurchase(
+      PlayBillingPurchaseTokenRequest(
+        productId: AppConstants.monthlyMembershipProductId,
+        purchaseToken: purchaseToken,
+        providerTransactionId: providerTransactionId,
+        purchaseType: BillingPurchaseType.monthlyMembership,
+        userConsentAccepted: true,
+      ),
+    );
+    if (result.isVerified && result.verifiedMembership != null) {
+      applyServerVerifiedMembership(
+        result.verifiedMembership!,
+        transaction: result.transaction,
+      );
+    }
+    return result;
+  }
+
+  /// Submits a rewarded-ad claim for SSV verification without granting client-only unlocks.
+  Future<RewardedAdVerificationResult> requestRewardedAdUnlock({
+    required SeriesModel series,
+    required EpisodeModel episode,
+    required String adVerificationId,
+  }) async {
+    if (isGuest) {
+      return const RewardedAdVerificationResult(
+        isVerified: false,
+        remainingQuotaToday: 0,
+        message: 'Login required to claim rewarded-ad unlocks.',
+      );
+    }
+    final result = await monetizationRepository.verifyRewardedAdCompletion(
+      RewardedAdClaimRequest(
+        seriesId: series.id,
+        episodeId: episode.id,
+        adVerificationId: adVerificationId,
+      ),
+    );
+    if (result.isVerified && result.unlockedEpisodeId == episode.id) {
+      applyServerVerifiedRewardedAdUnlock(
+        series: series,
+        episode: episode,
+        adVerificationId: adVerificationId,
+      );
+    }
+    return result;
+  }
+
   EpisodeEntitlementStatus evaluateEpisodeEntitlement(
     SeriesModel series,
     EpisodeModel episode,
@@ -738,10 +1014,13 @@ class ReelGathaAppState extends ChangeNotifier {
     return EntitlementEvaluator.evaluate(
       series: series,
       episode: episode,
-      unlockedEpisodeIds: const <String>{},
+      unlockedEpisodeIds: unlockedEpisodeIds,
       purchasedSeriesIds: const <String>{},
-      hasActiveMembership: false,
+      hasActiveMembership: hasActiveMembership,
       isGuest: isGuest,
+      now: _clock(),
+      activeSeriesPass: activeSeriesPassFor(series.id),
+      membership: isGuest ? MembershipSubscriptionModel.inactive : _membership,
     );
   }
 
@@ -803,9 +1082,9 @@ class ReelGathaAppState extends ChangeNotifier {
       ),
       NotificationItemModel(
         id: 'notif_promo',
-        title: 'Introductory ₹2 Full Series Pass',
+        title: '₹2 Series Pass • 24-Hour Full Access',
         body:
-            'Unlock all episodes of your favourite drama permanently with a single ₹2 pass.',
+            'Unlock all episodes of any selected series for 24 hours with a single ₹2 pass—no recurring charges.',
         type: 'promo',
         seriesId: 'series_monsoon_contract',
         createdAt: DateTime(2026, 12, 29, 7, 30),

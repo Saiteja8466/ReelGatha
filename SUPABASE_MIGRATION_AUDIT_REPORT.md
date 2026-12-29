@@ -48,3 +48,16 @@
 1. This migration has **not** been executed against any live Supabase project. Local PostgreSQL tools (`supabase`, `psql`, `docker`) are not installed in this environment, so runtime execution against a real PostgreSQL engine must still occur during Supabase project setup (`supabase db push` or SQL Editor).
 2. Mobile Supabase client queries on `episodes` and `payment_transactions` must always request explicit safe columns rather than `select('*')`.
 3. Never place `SUPABASE_SERVICE_ROLE_KEY`, AdMob SSV secrets, Cloudflare Stream signing keys, or Google Play / RevenueCat server credentials inside `mobile/`. Store them strictly in Supabase Edge Function secrets.
+
+
+---
+
+## 4. Additive Migration Review (`202612290002_monetization_membership_hardening.sql`)
+
+To preserve `202612290001_initial_schema.sql` untouched while closing recurring membership lifecycle gaps discovered during Final Monetization review, [202612290002_monetization_membership_hardening.sql](file:///C:/Users/kotha/Desktop/ReelGatha/supabase/migrations/202612290002_monetization_membership_hardening.sql) adds:
+
+| ID | Focus | Summary of Schema / RPC Addition |
+|---|---|---|
+| **SQL-13** | **₹699 Membership Isolation** | `subscriptions.latest_transaction_id` + `guard_subscription_integrity()` reject `'series_purchase'` transactions, enforce `INR` & `69900` paise for `'reelgatha_premium_monthly_699'`, require verified transactions for `'active'`/`'grace_period'`, and prevent reactivating `'refunded'` plans. |
+| **SQL-14** | **Renewal, Cancel, Refund & Chargeback Sync** | Added `sync_subscription_server(...)` (`service_role` only), `sync_subscription_refund()` trigger cascading `'refunded'`/`'chargeback'` from `payment_transactions` to `subscriptions`, `has_active_membership(uuid)`, and `expire_lapsed_entitlements_server()`. |
+| **SQL-15** | **Updated Entitlement Priority & Client Snapshot** | Updated `check_episode_entitlement_server(uuid, uuid)` to inspect `subscriptions.revoked_at` and `benefits_json` in order (`free_episode -> subscription -> series_purchase_24h -> episode_unlock -> locked`), and added caller-only `get_my_monetization_state()`. |

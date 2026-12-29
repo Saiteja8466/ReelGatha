@@ -71,9 +71,9 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
                     'Watching one complete rewarded ad unlocks one episode permanently for your account. Up to 10 rewarded unlocks are allowed per day, resetting at midnight IST (Asia/Kolkata).',
               ),
               const _FaqTile(
-                question: 'Does the ₹2 series unlock start a subscription?',
+                question: 'Does the ₹2 series pass start a subscription?',
                 answer:
-                    'No. The ₹2 series unlock is strictly a one-time purchase for that selected series and never enrolls you into any recurring plan.',
+                    'No. The ₹2 series pass is a one-time payment unlocking all episodes of that series for 24 hours without recurring billing. After expiry, you can purchase another 24-hour pass.',
               ),
               const _FaqTile(
                 question: 'Can I cancel the ₹699/month Premium Membership?',

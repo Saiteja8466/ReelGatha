@@ -258,3 +258,19 @@ All server monetization RPCs use `SECURITY DEFINER`, `SET search_path = pg_catal
 3. **`public.grant_rewarded_ad_unlock_server(p_user_id uuid, p_series_id uuid, p_episode_id uuid, p_ad_verification_id text)`**: Rejects inactive profiles, unpublished or `premium_only` content, already-free or already-unlocked episodes, and duplicate `ad_verification_id`; row-locks today's `Asia/Kolkata` quota (`FOR UPDATE`), enforces `< 10` per IST day, atomically increments `daily_ad_limits`, and inserts `episode_unlocks`.
 4. **`public.check_episode_entitlement_server(p_user_id uuid, p_episode_id uuid)`**: Authoritatively resolves playback eligibility and returns `video_asset_id` strictly to server callers in order: published checks -> free episode rule -> active subscription -> unexpired/unrevoked/verified 24-hour `series_purchases` pass -> permanent `episode_unlocks`.
 5. **`public.get_remaining_ad_unlocks_ist()`**: Callable by `authenticated` strictly for `auth.uid()` (returns `0` if `NULL`), never accepting another user's UUID.
+
+
+---
+
+## Additive Migration 0002 — Membership Lifecycle & Final Monetization Hardening (`202612290002_monetization_membership_hardening.sql`)
+
+Created as a separate additive migration so `202612290001_initial_schema.sql` remains unmodified after deployment readiness review.
+- **`subscriptions` extensions:** Added `latest_transaction_id uuid UNIQUE REFERENCES payment_transactions(id) ON DELETE RESTRICT`, `revoked_at timestamptz`, `revoke_reason text`, active lookup index `idx_subscriptions_active_valid`, and `chk_subscriptions_refund_revoked_at`.
+- **`guard_subscription_integrity()` trigger:** Enforces `INR` currency, `69900` paise (`₹699`) validation for `'reelgatha_premium_monthly_699'`, verified `payment_transactions` match (`transaction_type IN ('subscription_initial', 'subscription_renewal')` — rejecting `'series_purchase'` ₹2 transactions), non-reactivation of `'refunded'` rows, and automatic `cancelled_at` / `revoked_at` timestamps.
+- **`sync_subscription_refund()` trigger:** Automatically flips linked `subscriptions` rows to `status = 'refunded'`, `auto_renew = false`, and stamps `revoked_at` on `payment_transactions` `'refunded'` / `'chargeback'` updates.
+- **New / updated server-only RPCs (`service_role` only, `SECURITY DEFINER`, locked `search_path`):**
+  - `has_active_membership(uuid) -> boolean`
+  - `sync_subscription_server(...)`
+  - Updated `check_episode_entitlement_server(uuid, uuid)` checking Priority `1. free_episode -> 2. active ₹699 membership (benefits_json & revoked_at) -> 3. active 24h ₹2 series_purchase -> 4. rewarded-ad episode_unlock -> 5. locked`
+  - `expire_lapsed_entitlements_server()`
+- **Auth-scoped summary RPC (`authenticated` only):** `get_my_monetization_state()` scoped strictly to `auth.uid()` (returns `NULL` for unauthenticated guests).

@@ -169,3 +169,190 @@ class PlaybackSettingsModel {
     );
   }
 }
+
+
+/// Lifecycle states for a 24-hour ₹2 series unlock pass (`series_purchases`).
+enum SeriesPassStatus { active, expired, refunded, revoked }
+
+/// Time-limited 24-hour one-time ₹2 series pass model.
+class SeriesPassModel {
+  const SeriesPassModel({
+    required this.id,
+    required this.seriesId,
+    required this.transactionId,
+    required this.purchasedAt,
+    required this.expiresAt,
+    this.status = SeriesPassStatus.active,
+    this.revokedAt,
+  });
+
+  factory SeriesPassModel.fromVerifiedPurchase({
+    required String id,
+    required String seriesId,
+    required String transactionId,
+    required DateTime verifiedAt,
+  }) {
+    final purchasedUtc = verifiedAt.toUtc();
+    return SeriesPassModel(
+      id: id,
+      seriesId: seriesId,
+      transactionId: transactionId,
+      purchasedAt: purchasedUtc,
+      expiresAt: purchasedUtc.add(const Duration(hours: 24)),
+      status: SeriesPassStatus.active,
+    );
+  }
+
+  final String id;
+  final String seriesId;
+  final String transactionId;
+  final DateTime purchasedAt;
+  final DateTime expiresAt;
+  final SeriesPassStatus status;
+  final DateTime? revokedAt;
+
+  bool isActiveAt(DateTime now) {
+    if (status != SeriesPassStatus.active || revokedAt != null) {
+      return false;
+    }
+    final utcNow = now.toUtc();
+    return !purchasedAt.toUtc().isAfter(utcNow) &&
+        expiresAt.toUtc().isAfter(utcNow);
+  }
+
+  Duration remainingAt(DateTime now) {
+    if (!isActiveAt(now)) return Duration.zero;
+    return expiresAt.toUtc().difference(now.toUtc());
+  }
+
+  SeriesPassModel copyWith({
+    SeriesPassStatus? status,
+    DateTime? revokedAt,
+  }) {
+    return SeriesPassModel(
+      id: id,
+      seriesId: seriesId,
+      transactionId: transactionId,
+      purchasedAt: purchasedAt,
+      expiresAt: expiresAt,
+      status: status ?? this.status,
+      revokedAt: revokedAt ?? this.revokedAt,
+    );
+  }
+}
+
+/// Lifecycle states for the optional ₹699/month membership (`subscriptions`).
+enum MembershipStatus {
+  none,
+  active,
+  gracePeriod,
+  cancelled,
+  expired,
+  refunded,
+  paused,
+}
+
+/// Configurable membership benefit flags (`subscriptions.benefits_json`).
+class MembershipBenefitsModel {
+  const MembershipBenefitsModel({
+    this.adFree = true,
+    this.premiumSeries = true,
+    this.premiumEpisodes = true,
+    this.exclusiveContent = true,
+  });
+
+  final bool adFree;
+  final bool premiumSeries;
+  final bool premiumEpisodes;
+  final bool exclusiveContent;
+}
+
+/// Server-verified monthly membership entitlement state.
+class MembershipSubscriptionModel {
+  const MembershipSubscriptionModel({
+    required this.id,
+    required this.planCode,
+    required this.provider,
+    required this.priceInr,
+    required this.status,
+    required this.currentPeriodStart,
+    required this.currentPeriodEnd,
+    required this.autoRenew,
+    this.benefits = const MembershipBenefitsModel(),
+    this.cancelledAt,
+    this.revokedAt,
+  });
+
+  static final MembershipSubscriptionModel inactive = MembershipSubscriptionModel(
+    id: 'none',
+    planCode: 'reelgatha_premium_monthly_699',
+    provider: 'google_play',
+    priceInr: 699,
+    status: MembershipStatus.none,
+    currentPeriodStart: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+    currentPeriodEnd: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+    autoRenew: false,
+  );
+
+  final String id;
+  final String planCode;
+  final String provider;
+  final int priceInr;
+  final MembershipStatus status;
+  final DateTime currentPeriodStart;
+  final DateTime currentPeriodEnd;
+  final bool autoRenew;
+  final MembershipBenefitsModel benefits;
+  final DateTime? cancelledAt;
+  final DateTime? revokedAt;
+
+  bool isActiveAt(DateTime now) {
+    if (revokedAt != null) return false;
+    final eligibleStatus =
+        status == MembershipStatus.active ||
+        status == MembershipStatus.gracePeriod ||
+        status == MembershipStatus.cancelled;
+    if (!eligibleStatus) return false;
+
+    final utcNow = now.toUtc();
+    return !currentPeriodStart.toUtc().isAfter(utcNow) &&
+        currentPeriodEnd.toUtc().isAfter(utcNow);
+  }
+
+  MembershipSubscriptionModel copyWith({
+    MembershipStatus? status,
+    DateTime? currentPeriodStart,
+    DateTime? currentPeriodEnd,
+    bool? autoRenew,
+    MembershipBenefitsModel? benefits,
+    DateTime? cancelledAt,
+    DateTime? revokedAt,
+  }) {
+    return MembershipSubscriptionModel(
+      id: id,
+      planCode: planCode,
+      provider: provider,
+      priceInr: priceInr,
+      status: status ?? this.status,
+      currentPeriodStart: currentPeriodStart ?? this.currentPeriodStart,
+      currentPeriodEnd: currentPeriodEnd ?? this.currentPeriodEnd,
+      autoRenew: autoRenew ?? this.autoRenew,
+      benefits: benefits ?? this.benefits,
+      cancelledAt: cancelledAt ?? this.cancelledAt,
+      revokedAt: revokedAt ?? this.revokedAt,
+    );
+  }
+}
+
+/// Daily rewarded-ad quota tracker scoped to `Asia/Kolkata`.
+class DailyAdQuotaState {
+  const DailyAdQuotaState({
+    this.lastQuotaDateIst,
+    this.unlocksUsed = 0,
+    this.maxDailyQuota = 10,
+  });
+
+  final String? lastQuotaDateIst;
+  final int unlocksUsed;
+  final int maxDailyQuota;
+}

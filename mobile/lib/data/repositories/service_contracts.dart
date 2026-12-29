@@ -150,36 +150,178 @@ class PreviewVideoStreamRepository implements VideoStreamRepository {
   }
 }
 
-/// Monetization & billing status contract (Play Billing + AdMob SSV in Phase 5).
+/// Monetization & billing status contract (Play Billing + AdMob SSV + Edge Functions).
+enum BillingPurchaseType { oneTimeSeriesPass, monthlyMembership }
+
+class PlayBillingPurchaseTokenRequest {
+  const PlayBillingPurchaseTokenRequest({
+    required this.productId,
+    required this.purchaseToken,
+    required this.providerTransactionId,
+    required this.purchaseType,
+    this.seriesId,
+    this.userConsentAccepted = false,
+  });
+
+  final String productId;
+  final String purchaseToken;
+  final String providerTransactionId;
+  final BillingPurchaseType purchaseType;
+  final String? seriesId;
+  final bool userConsentAccepted;
+}
+
+class ServerPurchaseVerificationResult {
+  const ServerPurchaseVerificationResult({
+    required this.isVerified,
+    required this.isTestEnvironment,
+    required this.message,
+    this.verifiedSeriesPass,
+    this.verifiedMembership,
+    this.transaction,
+  });
+
+  final bool isVerified;
+  final bool isTestEnvironment;
+  final String message;
+  final SeriesPassModel? verifiedSeriesPass;
+  final MembershipSubscriptionModel? verifiedMembership;
+  final PaymentTransactionModel? transaction;
+}
+
+class RewardedAdClaimRequest {
+  const RewardedAdClaimRequest({
+    required this.seriesId,
+    required this.episodeId,
+    required this.adVerificationId,
+    this.adNetwork = 'admob',
+  });
+
+  final String seriesId;
+  final String episodeId;
+  final String adVerificationId;
+  final String adNetwork;
+}
+
+class RewardedAdVerificationResult {
+  const RewardedAdVerificationResult({
+    required this.isVerified,
+    required this.remainingQuotaToday,
+    required this.message,
+    this.unlockedEpisodeId,
+  });
+
+  final bool isVerified;
+  final int remainingQuotaToday;
+  final String message;
+  final String? unlockedEpisodeId;
+}
+
 class BillingReadinessInfo {
   const BillingReadinessInfo({
     required this.isPlayBillingConfigured,
     required this.isAdMobSsvConfigured,
+    required this.isTestBillingOnly,
+    required this.edgeFunctionsConfigured,
     required this.seriesUnlockPriceInr,
+    required this.seriesPassDurationHours,
     required this.monthlyMembershipPriceInr,
     required this.maxDailyRewardedAds,
   });
 
   final bool isPlayBillingConfigured;
   final bool isAdMobSsvConfigured;
+  final bool isTestBillingOnly;
+  final bool edgeFunctionsConfigured;
   final int seriesUnlockPriceInr;
+  final int seriesPassDurationHours;
   final int monthlyMembershipPriceInr;
   final int maxDailyRewardedAds;
 }
 
 abstract class MonetizationRepository {
   BillingReadinessInfo getReadiness();
+
+  Future<ServerPurchaseVerificationResult> verifySeriesPassPurchase(
+    PlayBillingPurchaseTokenRequest request,
+  );
+
+  Future<ServerPurchaseVerificationResult> verifyMembershipPurchase(
+    PlayBillingPurchaseTokenRequest request,
+  );
+
+  Future<ServerPurchaseVerificationResult> syncSubscriptionLifecycle({
+    required String providerSubscriptionId,
+  });
+
+  Future<RewardedAdVerificationResult> verifyRewardedAdCompletion(
+    RewardedAdClaimRequest request,
+  );
 }
 
+/// Fail-closed preview monetization contract. Never fakes successful payments,
+/// never activates memberships from client callbacks, and never unlocks episodes
+/// from client-only ad callbacks.
 class PreviewMonetizationRepository implements MonetizationRepository {
   @override
   BillingReadinessInfo getReadiness() {
     return const BillingReadinessInfo(
       isPlayBillingConfigured: false,
       isAdMobSsvConfigured: false,
+      isTestBillingOnly: true,
+      edgeFunctionsConfigured: false,
       seriesUnlockPriceInr: AppConstants.introSeriesPriceInr,
+      seriesPassDurationHours: 24,
       monthlyMembershipPriceInr: AppConstants.monthlyMembershipPriceInr,
       maxDailyRewardedAds: AppConstants.maxRewardedAdsPerDay,
+    );
+  }
+
+  @override
+  Future<ServerPurchaseVerificationResult> verifySeriesPassPurchase(
+    PlayBillingPurchaseTokenRequest request,
+  ) async {
+    return const ServerPurchaseVerificationResult(
+      isVerified: false,
+      isTestEnvironment: true,
+      message:
+          'Google Play Billing and Supabase Edge Function verification are not connected yet. No payment was processed.',
+    );
+  }
+
+  @override
+  Future<ServerPurchaseVerificationResult> verifyMembershipPurchase(
+    PlayBillingPurchaseTokenRequest request,
+  ) async {
+    return const ServerPurchaseVerificationResult(
+      isVerified: false,
+      isTestEnvironment: true,
+      message:
+          'Subscription verification requires live Play Billing test configuration and Edge Function secrets. Recurring billing was not activated.',
+    );
+  }
+
+  @override
+  Future<ServerPurchaseVerificationResult> syncSubscriptionLifecycle({
+    required String providerSubscriptionId,
+  }) async {
+    return const ServerPurchaseVerificationResult(
+      isVerified: false,
+      isTestEnvironment: true,
+      message:
+          'Subscription renewal, cancellation, and refund sync require connected Supabase Edge Functions.',
+    );
+  }
+
+  @override
+  Future<RewardedAdVerificationResult> verifyRewardedAdCompletion(
+    RewardedAdClaimRequest request,
+  ) async {
+    return const RewardedAdVerificationResult(
+      isVerified: false,
+      remainingQuotaToday: AppConstants.maxRewardedAdsPerDay,
+      message:
+          'AdMob Server-Side Verification (SSV) is not connected yet. Episode unlocks cannot be granted from the Flutter client alone.',
     );
   }
 }

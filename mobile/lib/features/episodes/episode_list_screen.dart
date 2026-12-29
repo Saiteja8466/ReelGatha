@@ -229,19 +229,25 @@ class _EpisodeListScreenState extends State<EpisodeListScreen> {
               }
 
               final episode = _episodes[index];
+              final status = widget.appState.evaluateEpisodeEntitlement(
+                widget.series,
+                episode,
+              );
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: EpisodeTile(
                   series: widget.series,
                   episode: episode,
+                  entitlementStatus: status,
                   isHighlighted:
                       widget.highlightEpisodeNumber == episode.episodeNumber,
                   onTap: () {
-                    final status = widget.appState.evaluateEpisodeEntitlement(
-                      widget.series,
-                      episode,
-                    );
-                    if (EntitlementEvaluator.isUnlocked(status)) {
+                    final latestStatus =
+                        widget.appState.evaluateEpisodeEntitlement(
+                          widget.series,
+                          episode,
+                        );
+                    if (EntitlementEvaluator.isUnlocked(latestStatus)) {
                       final progress = widget.appState.latestProgressForSeries(
                         widget.series.id,
                       );

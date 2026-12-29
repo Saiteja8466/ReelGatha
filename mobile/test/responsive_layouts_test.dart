@@ -7,10 +7,12 @@ import 'package:reelgatha/features/feed/vertical_feed_screen.dart';
 import 'package:reelgatha/features/history/watch_history_screen.dart';
 import 'package:reelgatha/features/home/home_screen.dart';
 import 'package:reelgatha/features/monetization/membership_screen.dart';
+import 'package:reelgatha/features/monetization/payment_status_screen.dart';
 import 'package:reelgatha/features/monetization/purchase_history_screen.dart';
 import 'package:reelgatha/features/onboarding/onboarding_screen.dart';
 import 'package:reelgatha/features/profile/profile_screen.dart';
 import 'package:reelgatha/features/search/search_screen.dart';
+import 'package:reelgatha/features/series/series_details_screen.dart';
 import 'package:reelgatha/features/settings/settings_screen.dart';
 import 'package:reelgatha/features/shell/main_shell_screen.dart';
 
@@ -45,10 +47,20 @@ void main() {
         PurchaseHistoryScreen(appState: appState),
         ProfileScreen(appState: appState),
         MembershipScreen(appState: appState),
+        PaymentStatusScreen(appState: appState),
+        SeriesDetailsScreen(
+          series: appState.repository.getAllSeries().first,
+          appState: appState,
+        ),
         SettingsScreen(appState: appState),
       ];
 
       for (final screen in screens) {
+        final List<FlutterErrorDetails> captured = <FlutterErrorDetails>[];
+        final prevOnError = FlutterError.onError;
+        FlutterError.onError = (details) {
+          captured.add(details);
+        };
         await tester.pumpWidget(
           MaterialApp(
             key: UniqueKey(),
@@ -57,10 +69,12 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        FlutterError.onError = prevOnError;
         expect(
-          tester.takeException(),
-          isNull,
-          reason: 'Unexpected exception on ${screen.runtimeType} at ${vp.key}',
+          captured,
+          isEmpty,
+          reason:
+              'Unexpected exception on ${screen.runtimeType} at ${vp.key}: ${captured.map((e) => e.toString()).join("\n")}',
         );
 
         final scrollables = find.byType(Scrollable);

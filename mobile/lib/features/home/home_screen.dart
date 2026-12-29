@@ -150,11 +150,11 @@ class HomeScreen extends StatelessWidget {
         title: const Text('Monetization & Ads Preview'),
         content: const Text(
           'Preview Mode:\n\n'
-          '• First 6 episodes of every series are free.\n'
-          '• Rewarded ads unlock 1 episode permanently (up to 10/day resetting midnight IST).\n'
-          '• Full series unlock intro price: ₹2 (one-time).\n'
-          '• Optional Premium Membership: ₹699/month.\n\n'
-          'Real billing & AdMob integration will be enabled only after backend verification in Phase 5.',
+          '• First 6 episodes of every published series are free.\n'
+          '• Rewarded ads unlock 1 eligible episode each (up to 10/day resetting midnight IST).\n'
+          '• ₹2 Series Pass: one-time payment for 24-hour access to one series (no auto-renewal).\n'
+          '• Optional Premium Membership: ₹699/month (ad-free & all eligible premium episodes).\n\n'
+          'Real billing & AdMob SSV activate only after backend verification in Phase 5.',
         ),
         actions: [
           TextButton(
@@ -386,14 +386,16 @@ class HomeScreen extends StatelessWidget {
                 ),
                 const SliverToBoxAdapter(child: SizedBox(height: 24)),
 
-                // Sponsored Content Placement (clearly labeled sample)
-                SliverToBoxAdapter(
-                  child: SponsoredPlacementCard(
-                    strings: strings,
-                    onLearnMore: () => _showSponsoredPreviewInfo(context),
+                // Sponsored Content Placement (hidden for ad-free ₹699 members)
+                if (!appState.isAdFreeUser) ...[
+                  SliverToBoxAdapter(
+                    child: SponsoredPlacementCard(
+                      strings: strings,
+                      onLearnMore: () => _showSponsoredPreviewInfo(context),
+                    ),
                   ),
-                ),
-                const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                  const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                ],
 
                 // Trending Series
                 _SectionHeader(title: strings.trendingSeries),

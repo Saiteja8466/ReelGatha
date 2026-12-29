@@ -7,6 +7,8 @@ import 'package:reelgatha/data/models/series_model.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
 import 'package:reelgatha/features/auth/login_screen.dart';
 import 'package:reelgatha/features/auth/register_screen.dart';
+import 'package:reelgatha/features/monetization/membership_screen.dart';
+import 'package:reelgatha/features/monetization/payment_status_screen.dart';
 
 /// Shows a Phase 1 episode preview modal for free episodes before Phase 4 video player wiring.
 void showEpisodePreviewModal(
@@ -140,10 +142,43 @@ void showUnlockOptionsSheet(
         }
       }
 
+      void showServerVerificationRequiredDialog(
+        String title,
+        String body,
+      ) {
+        showDialog<void>(
+          context: sheetContext,
+          builder: (dialogContext) => AlertDialog(
+            backgroundColor: AppColors.charcoalCard,
+            title: Text(title),
+            content: Text(body),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.of(dialogContext).pop();
+                  Navigator.of(sheetContext).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => PaymentStatusScreen(appState: appState),
+                    ),
+                  );
+                },
+                child: const Text('Verification Status'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('OK'),
+              ),
+            ],
+          ),
+        );
+      }
+
       return ListenableBuilder(
         listenable: appState,
         builder: (context, _) {
           final isGuest = appState.isGuest;
+          final readiness = appState.monetizationRepository.getReadiness();
+          final remainingAds = appState.remainingAdUnlocksToday;
 
           return SafeArea(
             child: SingleChildScrollView(
@@ -267,36 +302,78 @@ void showUnlockOptionsSheet(
                   _OptionCard(
                     icon: Icons.ondemand_video_rounded,
                     title: 'Watch Ad to Unlock (Free)',
-                    subtitle:
-                        '1 completed rewarded ad = 1 episode permanently unlocked. Up to ${AppConstants.maxRewardedAdsPerDay}/day (resets midnight IST).',
-                    badge: isGuest ? 'SIGN IN' : 'PHASE 5 ADMOB',
-                    onTap: () => promptGuestForFeature(
-                      GuestRestrictedFeature.rewardedAdUnlock,
-                    ),
+                    subtitle: isGuest
+                        ? '1 verified rewarded ad = 1 episode unlocked. Up to ${AppConstants.maxRewardedAdsPerDay}/day (resets midnight IST).'
+                        : '1 verified rewarded ad unlocks this episode ($remainingAds/${AppConstants.maxRewardedAdsPerDay} remaining today • resets midnight IST).',
+                    badge: isGuest ? 'SIGN IN' : 'ADMOB SSV',
+                    onTap: () async {
+                      if (isGuest) {
+                        await promptGuestForFeature(
+                          GuestRestrictedFeature.rewardedAdUnlock,
+                        );
+                        return;
+                      }
+                      final res = await appState.requestRewardedAdUnlock(
+                        series: series,
+                        episode: episode,
+                        adVerificationId: 'pending_ssv_${episode.id}',
+                      );
+                      if (!sheetContext.mounted) return;
+                      showServerVerificationRequiredDialog(
+                        'Server-Side Ad Verification Required',
+                        res.message,
+                      );
+                    },
                   ),
                   const SizedBox(height: 10),
                   _OptionCard(
                     icon: Icons.workspace_premium_rounded,
                     title:
-                        'Unlock All ${series.totalEpisodes} Episodes — ₹${series.seriesPriceInr}',
+                        '₹${series.seriesPriceInr} Series Pass • 24 Hours',
                     subtitle:
-                        '24-hour series pass for all episodes of this drama. Verified server-side; never enrolls into a subscription.',
-                    badge: isGuest ? 'SIGN IN' : 'PLAY BILLING',
-                    onTap: () => promptGuestForFeature(
-                      GuestRestrictedFeature.seriesPurchase,
-                    ),
+                        'One-time ₹${series.seriesPriceInr} unlocks all ${series.totalEpisodes} episodes in this series for 24 hours. No recurring billing; renew after expiry.',
+                    badge: isGuest ? 'SIGN IN' : '24H PASS',
+                    onTap: () async {
+                      if (isGuest) {
+                        await promptGuestForFeature(
+                          GuestRestrictedFeature.seriesPurchase,
+                        );
+                        return;
+                      }
+                      final res = await appState.requestSeriesPassPurchase(
+                        series: series,
+                        purchaseToken: 'pending_play_token',
+                        providerTransactionId: 'pending_tx_${series.id}',
+                      );
+                      if (!sheetContext.mounted) return;
+                      showServerVerificationRequiredDialog(
+                        'Play Billing & Edge Function Required',
+                        res.message,
+                      );
+                    },
                   ),
                   const SizedBox(height: 10),
                   _OptionCard(
                     icon: Icons.diamond_outlined,
                     title:
-                        'Premium Membership — ₹${AppConstants.monthlyMembershipPriceInr}/month',
+                        'Optional Membership — ₹${readiness.monthlyMembershipPriceInr}/month',
                     subtitle:
-                        'Optional monthly plan with ad-free viewing & exclusive series. Cancel anytime.',
-                    badge: isGuest ? 'SIGN IN' : 'OPTIONAL',
-                    onTap: () => promptGuestForFeature(
-                      GuestRestrictedFeature.membership,
-                    ),
+                        'Ad-free viewing & all eligible premium episodes across all series. Separate plan; cancel anytime.',
+                    badge: isGuest ? 'SIGN IN' : 'MEMBERSHIP',
+                    onTap: () {
+                      if (isGuest) {
+                        promptGuestForFeature(
+                          GuestRestrictedFeature.membership,
+                        );
+                        return;
+                      }
+                      Navigator.of(sheetContext).pop();
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => MembershipScreen(appState: appState),
+                        ),
+                      );
+                    },
                   ),
                   const SizedBox(height: 14),
                   Container(
@@ -310,7 +387,7 @@ void showUnlockOptionsSheet(
                     child: Text(
                       isGuest
                           ? 'Guest viewers can watch episodes 1–${series.freeEpisodesCount} free without creating an account.'
-                          : 'Notice: Play Billing and rewarded ads remain disabled until backend verification activates in Phase 5.',
+                          : 'Test billing mode: Purchases and rewarded ad unlocks are verified strictly on Supabase Edge Functions; client callbacks never grant unlocks alone.',
                       style: Theme.of(sheetContext).textTheme.bodySmall,
                     ),
                   ),

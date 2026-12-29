@@ -18,13 +18,13 @@ class PaymentStatusScreen extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         children: [
           _StatusRowCard(
-            title: 'Google Play Billing Verification',
+            title: 'Google Play Billing Verification (₹2 Pass & ₹699 Membership)',
             statusLabel: readiness.isPlayBillingConfigured
-                ? 'Configured'
-                : 'Pending Phase 5',
+                ? (readiness.isTestBillingOnly ? 'Test Billing' : 'Live')
+                : 'Test Contract Ready',
             isReady: readiness.isPlayBillingConfigured,
             description:
-                'Purchases (₹${readiness.seriesUnlockPriceInr} series unlock and optional ₹${readiness.monthlyMembershipPriceInr}/mo membership) are verified server-side against Google Play Developer API before unlocking content.',
+                'One-time ₹${readiness.seriesUnlockPriceInr} (${readiness.seriesPassDurationHours}-hour) series passes and optional ₹${readiness.monthlyMembershipPriceInr}/month subscriptions require Supabase Edge Function receipt verification before granting entitlements.',
           ),
           const SizedBox(height: 12),
           _StatusRowCard(
@@ -34,15 +34,17 @@ class PaymentStatusScreen extends StatelessWidget {
                 : 'Pending Phase 5',
             isReady: readiness.isAdMobSsvConfigured,
             description:
-                'Rewards grant 1 permanent episode unlock only after ad completion is verified server-side, enforcing ${readiness.maxDailyRewardedAds} unlocks/day resetting at midnight Asia/Kolkata.',
+                'Rewards unlock 1 eligible episode only after SSV verification completes, enforcing ${readiness.maxDailyRewardedAds} unlocks/day resetting at midnight Asia/Kolkata. Free episodes never consume quota.',
           ),
           const SizedBox(height: 12),
-          const _StatusRowCard(
-            title: 'Duplicate Transaction & Refund Guard',
-            statusLabel: 'Schema Ready',
+          _StatusRowCard(
+            title: 'Edge Function Entitlement & Subscription Sync',
+            statusLabel: readiness.edgeFunctionsConfigured
+                ? 'Connected'
+                : 'Schema & RPC Ready',
             isReady: true,
             description:
-                'PostgreSQL unique constraints on (provider, provider_transaction_id) and ad_verification_id prevent duplicate credits, and refund webhooks revoke access cleanly.',
+                'PostgreSQL triggers, 24h expiry checks, unique transaction_id & ad_verification_id guards, and renewal/cancellation/refund cascades are defined in Supabase migrations. Zero secret keys are stored in Flutter.',
           ),
         ],
       ),

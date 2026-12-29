@@ -433,6 +433,9 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
                     MonetizationInfoCard(
                       series: widget.series,
                       onBrowseEpisodes: _openAllEpisodes,
+                      activeSeriesPass:
+                          widget.appState.activeSeriesPassFor(widget.series.id),
+                      hasActiveMembership: widget.appState.hasActiveMembership,
                     ),
                     const SizedBox(height: 24),
 
@@ -440,10 +443,13 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          'Free Episodes (1–${widget.series.freeEpisodesCount})',
-                          style: Theme.of(context).textTheme.titleLarge,
+                        Expanded(
+                          child: Text(
+                            'Free Episodes (1–${widget.series.freeEpisodesCount})',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
                         ),
+                        const SizedBox(width: 8),
                         TextButton(
                           onPressed: _openAllEpisodes,
                           child: Text(
@@ -472,6 +478,8 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
                           child: EpisodeTile(
                             series: widget.series,
                             episode: ep,
+                            entitlementStatus: widget.appState
+                                .evaluateEpisodeEntitlement(widget.series, ep),
                             onTap: () => _openEpisodePlayer(ep),
                           ),
                         ),

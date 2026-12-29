@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/theme/app_colors.dart';
 import 'package:reelgatha/core/constants/app_constants.dart';
+import 'package:reelgatha/data/models/account_models.dart';
 import 'package:reelgatha/data/models/series_model.dart';
 
 /// Displays transparent episode access and monetization rules for a series.
@@ -9,13 +10,25 @@ class MonetizationInfoCard extends StatelessWidget {
     super.key,
     required this.series,
     required this.onBrowseEpisodes,
+    this.activeSeriesPass,
+    this.hasActiveMembership = false,
   });
 
   final SeriesModel series;
   final VoidCallback onBrowseEpisodes;
+  final SeriesPassModel? activeSeriesPass;
+  final bool hasActiveMembership;
+
+  String _formatRemaining(Duration d) {
+    final hours = d.inHours;
+    final mins = d.inMinutes % 60;
+    return '${hours}h ${mins}m left';
+  }
 
   @override
   Widget build(BuildContext context) {
+    final passRemaining = activeSeriesPass?.remainingAt(DateTime.now());
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -34,10 +47,19 @@ class MonetizationInfoCard extends StatelessWidget {
                 color: AppColors.goldBright,
               ),
               const SizedBox(width: 8),
-              Text(
-                'Access & Pricing Guide',
-                style: Theme.of(context).textTheme.titleMedium,
+              Expanded(
+                child: Text(
+                  'Access & Pricing Guide',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
               ),
+              if (hasActiveMembership)
+                _StatusPill(label: 'MEMBER ACTIVE', color: AppColors.goldBright)
+              else if (passRemaining != null && passRemaining > Duration.zero)
+                _StatusPill(
+                  label: '24H PASS • ${_formatRemaining(passRemaining)}',
+                  color: AppColors.success,
+                ),
             ],
           ),
           const SizedBox(height: 12),
@@ -45,7 +67,16 @@ class MonetizationInfoCard extends StatelessWidget {
             icon: Icons.lock_open_rounded,
             color: AppColors.success,
             title: 'Episodes 1–${series.freeEpisodesCount} Free',
-            subtitle: 'Start watching immediately with no payment required.',
+            subtitle:
+                'Watch free without login or payment on every published series.',
+          ),
+          const SizedBox(height: 10),
+          _RuleRow(
+            icon: Icons.workspace_premium_rounded,
+            color: AppColors.gold,
+            title: '₹${series.seriesPriceInr} Series Pass (24 Hours)',
+            subtitle:
+                'One-time payment unlocks all ${series.totalEpisodes} episodes in this series for 24 hours. No recurring billing; buy again after expiry.',
           ),
           const SizedBox(height: 10),
           _RuleRow(
@@ -53,15 +84,7 @@ class MonetizationInfoCard extends StatelessWidget {
             color: AppColors.goldBright,
             title: 'Rewarded Ad Unlock',
             subtitle:
-                'Watch 1 ad to unlock 1 episode permanently (max ${AppConstants.maxRewardedAdsPerDay}/day, resets midnight IST).',
-          ),
-          const SizedBox(height: 10),
-          _RuleRow(
-            icon: Icons.workspace_premium_rounded,
-            color: AppColors.gold,
-            title: 'One-Time Series Unlock: ₹${series.seriesPriceInr}',
-            subtitle:
-                'Unlock all ${series.totalEpisodes} episodes permanently. Never auto-renews.',
+                '1 verified ad unlocks 1 eligible episode (max ${AppConstants.maxRewardedAdsPerDay}/day, resets midnight IST).',
           ),
           const SizedBox(height: 10),
           _RuleRow(
@@ -70,7 +93,7 @@ class MonetizationInfoCard extends StatelessWidget {
             title:
                 'Optional Membership: ₹${AppConstants.monthlyMembershipPriceInr}/month',
             subtitle:
-                'Ad-free viewing & premium access. Separate opt-in billing (Phase 5).',
+                'Ad-free viewing & all eligible premium episodes across all series. Separate opt-in plan; cancel anytime.',
           ),
           const SizedBox(height: 14),
           SizedBox(
@@ -82,6 +105,33 @@ class MonetizationInfoCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.5)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 9.5,
+          fontWeight: FontWeight.w800,
+          color: color,
+        ),
       ),
     );
   }

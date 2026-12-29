@@ -16,6 +16,7 @@ from typing import Iterable
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 MIGRATION_PATH = ROOT / "supabase" / "migrations" / "202612290001_initial_schema.sql"
+MIGRATION_002_PATH = ROOT / "supabase" / "migrations" / "202612290002_monetization_membership_hardening.sql"
 SCHEMA_DOC_PATH = ROOT / "DATABASE_SCHEMA.md"
 
 EXPECTED_TABLES = [
@@ -324,6 +325,42 @@ def validate() -> int:
     guard_sp_norm = re.sub(r"\s+", " ", funcs.get("guard_series_purchase_integrity", "").lower())
     checks.append(("v_tx.currency is distinct from 'inr'" in guard_sp_norm, "guard_series_purchase_integrity missing INR currency check"))
     checks.append(("v_tx.amount_paise is distinct from v_series.series_price_paise" in guard_sp_norm, "guard_series_purchase_integrity missing series_price_paise check"))
+
+    # 7b. Additive migration 0002 checks (membership lifecycle, ₹699 isolation, sync RPCs)
+    checks.append((MIGRATION_002_PATH.exists(), f"Missing additive migration {MIGRATION_002_PATH}"))
+    if MIGRATION_002_PATH.exists():
+        raw_sql_2 = MIGRATION_002_PATH.read_text(encoding="utf-8")
+        cleaned_2 = strip_sql_comments(raw_sql_2)
+        check_balanced_parentheses(cleaned_2)
+        funcs_2 = extract_function_blocks(cleaned_2)
+        low_2 = cleaned_2.lower()
+
+        checks.append(("latest_transaction_id" in low_2 and "revoked_at" in low_2, "Migration 0002 missing subscriptions lifecycle columns"))
+        checks.append(("create trigger trg_subscriptions_integrity" in low_2, "Migration 0002 missing trg_subscriptions_integrity"))
+        checks.append(("create trigger trg_payment_transactions_sub_refund_sync" in low_2, "Migration 0002 missing trg_payment_transactions_sub_refund_sync"))
+        checks.append(("'subscription_initial', 'subscription_renewal'" in low_2 and "series_purchase" not in funcs_2.get("guard_subscription_integrity", "").lower().split("transaction_type not in")[1].split(";")[0], "guard_subscription_integrity must reject non-subscription transaction types"))
+        checks.append(("69900" in funcs_2.get("sync_subscription_server", ""), "sync_subscription_server missing 69900 paise (₹699) check"))
+
+        m2_server_only = [
+            "has_active_membership(uuid)",
+            "sync_subscription_server(uuid, uuid, text, text, text, text, timestamptz, timestamptz, boolean, jsonb)",
+            "check_episode_entitlement_server(uuid, uuid)",
+            "expire_lapsed_entitlements_server()",
+        ]
+        for sig in m2_server_only:
+            fn_name = sig.split("(")[0]
+            checks.append((fn_name in funcs_2, f"Migration 0002 missing public.{fn_name}"))
+            esc = re.escape(sig.lower())
+            checks.append((bool(re.search(rf"revoke\s+all\s+on\s+function\s+public\.{esc}\s+from\s+public,\s*anon,\s*authenticated", low_2)), f"Migration 0002 public.{sig} not revoked from clients"))
+            checks.append((bool(re.search(rf"grant\s+execute\s+on\s+function\s+public\.{esc}\s+to\s+service_role", low_2)), f"Migration 0002 public.{sig} missing service_role grant"))
+
+        checks.append(("revoke all on function public.get_my_monetization_state() from public, anon" in low_2, "get_my_monetization_state must be revoked from public, anon"))
+        checks.append(("auth.uid()" in funcs_2.get("get_my_monetization_state", "").lower(), "get_my_monetization_state must scope strictly to auth.uid()"))
+
+        for fn_name, fn_span in funcs_2.items():
+            checks.append(("set search_path = pg_catalog, public" in fn_span.lower(), f"Migration 0002 public.{fn_name} missing locked search_path"))
+
+        checks.append(("service_role_key" not in raw_sql_2.lower() and "sk_live" not in raw_sql_2.lower(), "Potential secret key string found in migration 0002"))
 
     # Verify no hardcoded secret-looking tokens
     checks.append(("service_role_key" not in raw_sql.lower() and "sk_live" not in raw_sql.lower(), "Potential secret key string found in migration"))

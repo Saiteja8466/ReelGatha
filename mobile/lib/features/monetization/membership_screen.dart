@@ -3,25 +3,80 @@ import 'package:reelgatha/app/theme/app_colors.dart';
 import 'package:reelgatha/core/constants/app_constants.dart';
 import 'package:reelgatha/core/widgets/guest_auth_prompt.dart';
 import 'package:reelgatha/core/widgets/responsive_center.dart';
+import 'package:reelgatha/data/models/account_models.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
+import 'package:reelgatha/features/monetization/payment_status_screen.dart';
 
-/// Optional ₹699/month Premium Membership, episode unlock comparison, and cancellation UI.
-class MembershipScreen extends StatelessWidget {
+/// Optional ₹699/month Premium Membership, status, recurring disclosures, and cancellation UI.
+class MembershipScreen extends StatefulWidget {
   const MembershipScreen({super.key, required this.appState});
 
   final ReelGathaAppState appState;
 
-  void _showPendingBillingNotice(BuildContext context, String title) {
+  @override
+  State<MembershipScreen> createState() => _MembershipScreenState();
+}
+
+class _MembershipScreenState extends State<MembershipScreen> {
+  bool _consentAccepted = false;
+
+  String _formatDate(DateTime date) {
+    const months = <String>[
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final local = date.toLocal();
+    return '${local.day} ${months[local.month - 1]} ${local.year}';
+  }
+
+  String _statusLabel(MembershipSubscriptionModel sub, DateTime now) {
+    return switch (sub.status) {
+      MembershipStatus.none => 'NOT SUBSCRIBED',
+      MembershipStatus.active =>
+        sub.isActiveAt(now) ? 'ACTIVE' : 'EXPIRED',
+      MembershipStatus.gracePeriod => 'GRACE PERIOD',
+      MembershipStatus.cancelled =>
+        sub.isActiveAt(now) ? 'CANCELLED • ACCESS UNTIL PERIOD END' : 'EXPIRED',
+      MembershipStatus.expired => 'EXPIRED',
+      MembershipStatus.refunded => 'REFUNDED / REVOKED',
+      MembershipStatus.paused => 'PAUSED',
+    };
+  }
+
+  void _showPendingBillingNotice(
+    BuildContext context,
+    String title,
+    String message,
+  ) {
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: AppColors.charcoalCard,
         title: Text(title),
-        content: const Text(
-          'Google Play Billing and backend receipt verification activate in Phase 5.\n\n'
-          'No charges are collected in preview mode, and you are never automatically enrolled into any subscription.',
-        ),
+        content: Text(message),
         actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      PaymentStatusScreen(appState: widget.appState),
+                ),
+              );
+            },
+            child: const Text('Verification Status'),
+          ),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
             child: const Text('Understood'),
@@ -31,14 +86,52 @@ class MembershipScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _handleSubscribeTap(BuildContext context) async {
+    if (widget.appState.isGuest) {
+      await showGuestAuthPrompt(
+        context,
+        appState: widget.appState,
+        feature: GuestRestrictedFeature.membership,
+      );
+      return;
+    }
+
+    if (!_consentAccepted) {
+      _showPendingBillingNotice(
+        context,
+        'Explicit Consent Required',
+        'Please review and check the recurring billing disclosure (₹${AppConstants.monthlyMembershipPriceInr}/month until cancelled) before initiating a subscription.',
+      );
+      return;
+    }
+
+    final result = await widget.appState.requestMembershipPurchase(
+      userConsentAccepted: _consentAccepted,
+      purchaseToken: 'pending_play_billing_token',
+      providerTransactionId: 'pending_sub_tx',
+    );
+    if (!context.mounted) return;
+    _showPendingBillingNotice(
+      context,
+      'Google Play Billing Test Mode',
+      result.message,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final readiness = appState.monetizationRepository.getReadiness();
+    final readiness = widget.appState.monetizationRepository.getReadiness();
 
     return ListenableBuilder(
-      listenable: appState,
+      listenable: widget.appState,
       builder: (context, _) {
-        final isGuest = appState.isGuest;
+        final isGuest = widget.appState.isGuest;
+        final now = widget.appState.currentTime;
+        final sub = widget.appState.membership;
+        final isMember = widget.appState.hasActiveMembership;
+        final activePasses = widget.appState.seriesPasses
+            .where((p) => p.isActiveAt(now))
+            .toList();
 
         return Scaffold(
           appBar: AppBar(title: const Text('ReelGatha Premium & Plans')),
@@ -69,7 +162,7 @@ class MembershipScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'You can compare all unlock options as a guest. Sign in or create a free account before purchasing a ₹${readiness.seriesUnlockPriceInr} pass or ₹${readiness.monthlyMembershipPriceInr}/month membership.',
+                          'You can compare all plans as a guest. Sign in or create a free account before buying a ₹${readiness.seriesUnlockPriceInr} 24-hour pass or ₹${readiness.monthlyMembershipPriceInr}/month membership.',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
@@ -91,7 +184,7 @@ class MembershipScreen extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'OPTIONAL MEMBERSHIP',
+                        'OPTIONAL PREMIUM MEMBERSHIP',
                         style: TextStyle(
                           fontSize: 10.5,
                           fontWeight: FontWeight.w800,
@@ -106,35 +199,139 @@ class MembershipScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'Completely optional monthly plan. Every series still includes 6 free episodes and rewarded ad unlocks without subscribing.',
+                        'Completely optional monthly plan. Unlocks all eligible premium episodes across all published series with zero advertisements and no ₹2 pass needed.',
                         style: Theme.of(context).textTheme.bodyMedium,
                       ),
+                      const SizedBox(height: 12),
+                      const _BenefitLine(text: 'Ad-free viewing across Home & episodes'),
+                      const _BenefitLine(text: 'All eligible premium episodes & exclusive series'),
+                      const _BenefitLine(text: 'No ₹2 series passes or rewarded ads needed'),
                     ],
                   ),
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 16),
+
+                // Subscription Status & Renewal Card
+                if (!isGuest) ...[
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: AppColors.charcoalCard,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: isMember
+                            ? AppColors.goldBright
+                            : AppColors.borderSubtle,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Subscription Status',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isMember
+                                    ? AppColors.success.withValues(alpha: 0.14)
+                                    : AppColors.goldSurface,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                _statusLabel(sub, now),
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  color: isMember
+                                      ? AppColors.success
+                                      : AppColors.goldBright,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        if (sub.status == MembershipStatus.none)
+                          Text(
+                            'No active membership. Every series still gives you the first 6 episodes free plus rewarded ads and optional ₹${readiness.seriesUnlockPriceInr} 24-hour passes.',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          )
+                        else ...[
+                          Text(
+                            'Plan: ₹${sub.priceInr}/month • Auto-renew: ${sub.autoRenew ? "On" : "Off"}',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            sub.status == MembershipStatus.cancelled
+                                ? 'Access remains valid until ${_formatDate(sub.currentPeriodEnd)} (no further charges).'
+                                : sub.status == MembershipStatus.refunded
+                                ? 'Membership access revoked immediately upon refund/chargeback.'
+                                : 'Current billing period: ${_formatDate(sub.currentPeriodStart)} – ${_formatDate(sub.currentPeriodEnd)}',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+
+                if (!isGuest && activePasses.isNotEmpty) ...[
+                  Text(
+                    'Active 24-Hour Series Passes',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  for (final pass in activePasses) ...[
+                    Builder(
+                      builder: (context) {
+                        final series = widget.appState.repository
+                            .findSeriesById(pass.seriesId);
+                        final remaining = pass.remainingAt(now);
+                        return _PlanCompareTile(
+                          title: series?.title ?? pass.seriesId,
+                          price:
+                              '${remaining.inHours}h ${remaining.inMinutes % 60}m left',
+                          detail:
+                              'One-time ₹${readiness.seriesUnlockPriceInr} 24-hour pass. Does not auto-renew or start a subscription.',
+                        );
+                      },
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                ],
+
                 Text(
                   'Compare Unlock Options',
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const SizedBox(height: 10),
                 const _PlanCompareTile(
-                  title: 'Free + Rewarded Ads',
+                  title: 'Free Episodes (1–6) + Rewarded Ads',
                   price: '₹0',
                   detail:
-                      'First 6 episodes free on every series + 10 rewarded ad unlocks per day (midnight IST reset).',
+                      'First 6 episodes of every published series are free without payment or login. Verified rewarded ads unlock 1 episode each (max 10/day IST reset).',
                 ),
                 _PlanCompareTile(
-                  title: 'Single Series Unlock (Introductory)',
-                  price: '₹${readiness.seriesUnlockPriceInr} (24h Pass)',
+                  title: '₹${readiness.seriesUnlockPriceInr} Series Pass (24 Hours)',
+                  price: '₹${readiness.seriesUnlockPriceInr} / 24h',
                   detail:
-                      '24-hour pass unlocking all episodes of one selected series. Never auto-renews.',
+                      'One-time payment unlocks all episodes of one selected series for 24 hours. No recurring billing; buy again after expiry.',
                 ),
                 _PlanCompareTile(
                   title: 'ReelGatha Premium Membership',
                   price: '₹${readiness.monthlyMembershipPriceInr}/mo',
                   detail:
-                      'Ad-free viewing, premium series, premium episodes & early exclusive access.',
+                      'Optional monthly subscription unlocking all eligible premium episodes ad-free across all published series.',
                 ),
                 const SizedBox(height: 14),
                 Container(
@@ -148,18 +345,37 @@ class MembershipScreen extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Renewal & Cancellation UI',
+                        'Recurring Billing Disclosure & Cancellation',
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        '• Price: ₹${AppConstants.monthlyMembershipPriceInr} INR billed monthly via Google Play Billing.\n'
-                        '• Renewal date is shown explicitly before confirming purchase.\n'
-                        '• Cancel anytime inside Google Play Subscriptions or Account Settings with zero penalty.\n'
-                        '• Refunds and chargebacks sync directly with backend entitlement checks.',
+                        '• Billing Frequency: ₹${AppConstants.monthlyMembershipPriceInr} INR per month, billed via Google Play Billing only after your explicit consent and server verification.\n'
+                        '• Never Auto-Enrolled: Watching free episodes, claiming rewarded ads, or buying a ₹${readiness.seriesUnlockPriceInr} series pass never starts a subscription.\n'
+                        '• Cancellation Guidance: Open Google Play Store -> Payments & subscriptions -> Subscriptions -> ReelGatha -> Cancel subscription anytime. Access remains until the billing period ends.\n'
+                        '• Refunds & Chargebacks: Server webhooks revoke refunded or charged-back entitlements cleanly.',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
-                      const SizedBox(height: 12),
+                      if (!isGuest && !isMember) ...[
+                        const SizedBox(height: 10),
+                        Material(
+                          type: MaterialType.transparency,
+                          child: CheckboxListTile(
+                            value: _consentAccepted,
+                            contentPadding: EdgeInsets.zero,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            activeColor: AppColors.goldBright,
+                            checkColor: AppColors.obsidian,
+                            onChanged: (val) =>
+                                setState(() => _consentAccepted = val ?? false),
+                            title: const Text(
+                              'I understand membership is optional and renews at ₹699/month until cancelled.',
+                              style: TextStyle(fontSize: 12.5),
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
                       SizedBox(
                         width: double.infinity,
                         child: OutlinedButton.icon(
@@ -167,13 +383,15 @@ class MembershipScreen extends StatelessWidget {
                             if (isGuest) {
                               showGuestAuthPrompt(
                                 context,
-                                appState: appState,
+                                appState: widget.appState,
                                 feature: GuestRestrictedFeature.membership,
                               );
                             } else {
                               _showPendingBillingNotice(
                                 context,
                                 'Subscription Cancellation & Management',
+                                'Cancel anytime via Google Play Store -> Payments & subscriptions -> Subscriptions -> ReelGatha. '
+                                'Live Play Billing synchronization connects in Phase 5 after merchant verification.',
                               );
                             }
                           },
@@ -189,27 +407,14 @@ class MembershipScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 18),
                 ElevatedButton.icon(
-                  onPressed: () {
-                    if (isGuest) {
-                      showGuestAuthPrompt(
-                        context,
-                        appState: appState,
-                        feature: GuestRestrictedFeature.membership,
-                      );
-                    } else {
-                      _showPendingBillingNotice(
-                        context,
-                        'Google Play Billing Not Active Yet',
-                      );
-                    }
-                  },
+                  onPressed: () => _handleSubscribeTap(context),
                   icon: const Icon(Icons.verified_user_outlined),
                   label: Text(
                     isGuest
                         ? 'Login to Subscribe (₹${readiness.monthlyMembershipPriceInr}/mo)'
                         : readiness.isPlayBillingConfigured
                         ? 'Subscribe for ₹${readiness.monthlyMembershipPriceInr}/month'
-                        : 'Play Billing Activates in Phase 5',
+                        : 'Subscribe (Test Billing Pending Phase 5)',
                   ),
                 ),
               ],
@@ -217,6 +422,33 @@ class MembershipScreen extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _BenefitLine extends StatelessWidget {
+  const _BenefitLine({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(
+            Icons.check_circle_rounded,
+            size: 15,
+            color: AppColors.goldBright,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(text, style: Theme.of(context).textTheme.bodySmall),
+          ),
+        ],
+      ),
     );
   }
 }

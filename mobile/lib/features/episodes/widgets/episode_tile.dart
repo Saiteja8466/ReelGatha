@@ -3,8 +3,9 @@ import 'package:reelgatha/app/theme/app_colors.dart';
 import 'package:reelgatha/core/widgets/drama_poster_art.dart';
 import 'package:reelgatha/data/models/episode_model.dart';
 import 'package:reelgatha/data/models/series_model.dart';
+import 'package:reelgatha/domain/monetization/entitlement_evaluator.dart';
 
-/// Displays an individual vertical episode row with thumbnail, duration, and lock badge.
+/// Displays an individual vertical episode row with thumbnail, duration, and access badge.
 class EpisodeTile extends StatelessWidget {
   const EpisodeTile({
     super.key,
@@ -12,16 +13,32 @@ class EpisodeTile extends StatelessWidget {
     required this.episode,
     required this.onTap,
     this.isHighlighted = false,
+    this.entitlementStatus,
   });
 
   final SeriesModel series;
   final EpisodeModel episode;
   final VoidCallback onTap;
   final bool isHighlighted;
+  final EpisodeEntitlementStatus? entitlementStatus;
 
   @override
   Widget build(BuildContext context) {
-    final isFree = episode.isFree;
+    final effectiveStatus =
+        entitlementStatus ??
+        (episode.isFree
+            ? EpisodeEntitlementStatus.free
+            : EpisodeEntitlementStatus.locked);
+    final isUnlocked = EntitlementEvaluator.isUnlocked(effectiveStatus);
+    final isFree = effectiveStatus == EpisodeEntitlementStatus.free;
+
+    final String badgeLabel = switch (effectiveStatus) {
+      EpisodeEntitlementStatus.free => 'FREE',
+      EpisodeEntitlementStatus.unlockedByMembership => 'MEMBER',
+      EpisodeEntitlementStatus.unlockedBySeriesPurchase => '24H PASS',
+      EpisodeEntitlementStatus.unlockedByAd => 'UNLOCKED',
+      EpisodeEntitlementStatus.locked => 'AD / ₹${series.seriesPriceInr}',
+    };
 
     return InkWell(
       onTap: onTap,
@@ -72,9 +89,11 @@ class EpisodeTile extends StatelessWidget {
                         ),
                       ),
                       child: Icon(
-                        isFree ? Icons.play_arrow_rounded : Icons.lock_rounded,
+                        isUnlocked
+                            ? Icons.play_arrow_rounded
+                            : Icons.lock_rounded,
                         size: 16,
-                        color: isFree
+                        color: isUnlocked
                             ? AppColors.goldBright
                             : AppColors.textSecondary,
                       ),
@@ -109,7 +128,7 @@ class EpisodeTile extends StatelessWidget {
                           ),
                         ),
                         child: Text(
-                          isFree ? 'FREE' : 'AD / ₹${series.seriesPriceInr}',
+                          badgeLabel,
                           style: TextStyle(
                             fontSize: 9.5,
                             fontWeight: FontWeight.w800,
@@ -147,7 +166,7 @@ class EpisodeTile extends StatelessWidget {
             const SizedBox(width: 8),
             Icon(
               Icons.chevron_right_rounded,
-              color: isFree ? AppColors.goldBright : AppColors.textMuted,
+              color: isUnlocked ? AppColors.goldBright : AppColors.textMuted,
             ),
           ],
         ),

@@ -155,3 +155,14 @@
 - `flutter analyze` inside `mobile/`: `No issues found!`.
 - `flutter test` inside `mobile/`: **25/25 tests passed** across all 5 test suites.
 - No live Supabase SQL or cloud streaming endpoints executed.
+
+
+---
+
+## Entry 008 — Final Monetization System & Additive Subscription Migration
+
+**What changed:**
+- Added non-breaking additive migration `supabase/migrations/202612290002_monetization_membership_hardening.sql` (preserving `202612290001_initial_schema.sql` untouched) closing recurring membership verification, renewal/cancellation/expiry/refund/chargeback cascade, ₹2 vs ₹699 isolation, updated entitlement priority (`check_episode_entitlement_server`), and auth-scoped `get_my_monetization_state()`.
+- Added typed monetization domain models (`SeriesPassModel`, `MembershipSubscriptionModel`, `DailyAdQuotaState`), time-bound entitlement priority (`Free -> Active ₹699 Membership -> Active 24h ₹2 Pass -> Rewarded-Ad Unlock -> Locked`), fail-closed Play Billing & AdMob SSV verification contracts, and `ReelGathaAppState` server-verified monetization guards.
+- Updated `MembershipScreen`, `MonetizationInfoCard`, `EpisodeTile`, `SeriesDetailsScreen`, `EpisodeListScreen`, `UnlockOptionsSheet`, `PaymentStatusScreen`, `HomeScreen` (ad-free hiding for members), `HelpSupportScreen`, and notification promo copy cleanly.
+- Updated static SQL validator (`supabase/scripts/validate_migration.py`), `DATABASE_SCHEMA.md`, `SUPABASE_MIGRATION_AUDIT_REPORT.md`, and added `mobile/test/monetization_system_test.dart`.

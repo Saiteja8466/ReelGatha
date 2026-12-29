@@ -1,4 +1,5 @@
 import 'package:reelgatha/core/constants/app_constants.dart';
+import 'package:reelgatha/data/models/account_models.dart';
 import 'package:reelgatha/data/models/episode_model.dart';
 import 'package:reelgatha/data/models/series_model.dart';
 
@@ -65,42 +66,69 @@ class EntitlementEvaluator {
     required Set<String> purchasedSeriesIds,
     required bool hasActiveMembership,
     bool isGuest = false,
+    DateTime? now,
+    SeriesPassModel? activeSeriesPass,
+    MembershipSubscriptionModel? membership,
     bool membershipCoversPremiumSeries = true,
     bool membershipCoversPremiumEpisodes = true,
   }) {
-    // 1. Free episodes (first N episodes of any non-premium-only series,
-    // unless marked premiumOnly) are accessible without authentication.
+    final effectiveNow = now ?? DateTime.now();
+
+    // Priority 1: Free episodes (first 6 episodes of any non-premium-only series,
+    // unless explicitly marked premiumOnly) require no payment and no login.
     if (!series.isPremiumOnly &&
         episode.accessRule != EpisodeAccessRule.premiumOnly &&
         (episode.isFree || episode.episodeNumber <= series.freeEpisodesCount)) {
       return EpisodeEntitlementStatus.free;
     }
 
-    // Guests cannot claim rewarded-ad unlocks, ₹2 series passes, or memberships.
+    // Guests cannot claim rewarded-ad unlocks, ₹2 passes, or memberships.
     if (isGuest) {
       return EpisodeEntitlementStatus.locked;
     }
 
-    // 2. Active optional membership benefits
-    if (hasActiveMembership) {
-      if (series.isPremiumOnly && membershipCoversPremiumSeries) {
-        return EpisodeEntitlementStatus.unlockedByMembership;
-      }
-      if (!series.isPremiumOnly && membershipCoversPremiumEpisodes) {
+    // Priority 2: Active ₹699 membership across all eligible series/episodes.
+    final bool effectiveMembershipActive =
+        membership != null ? membership.isActiveAt(effectiveNow) : hasActiveMembership;
+    final bool coversPremiumSeries =
+        membership != null ? membership.benefits.premiumSeries : membershipCoversPremiumSeries;
+    final bool coversPremiumEpisodes =
+        membership != null ? membership.benefits.premiumEpisodes : membershipCoversPremiumEpisodes;
+    final bool coversExclusiveContent =
+        membership != null ? membership.benefits.exclusiveContent : true;
+
+    if (effectiveMembershipActive) {
+      final eligibleSeries = !series.isPremiumOnly || coversPremiumSeries;
+      final eligibleEpisode =
+          episode.accessRule != EpisodeAccessRule.premiumOnly ||
+          coversExclusiveContent;
+      if (eligibleSeries && eligibleEpisode && coversPremiumEpisodes) {
         return EpisodeEntitlementStatus.unlockedByMembership;
       }
     }
 
-    // 3. One-time permanent series purchase (₹2 intro price)
-    if (purchasedSeriesIds.contains(series.id)) {
+    // Non-members cannot unlock premium-only series or exclusive episodes via
+    // ₹2 passes or rewarded ads.
+    if (series.isPremiumOnly || episode.accessRule == EpisodeAccessRule.premiumOnly) {
+      return EpisodeEntitlementStatus.locked;
+    }
+
+    // Priority 3: Active 24-hour ₹2 series pass for this selected series.
+    final bool hasVerifiedSeriesPass =
+        (activeSeriesPass != null &&
+            activeSeriesPass.seriesId == series.id &&
+            activeSeriesPass.isActiveAt(effectiveNow)) ||
+        (activeSeriesPass == null && purchasedSeriesIds.contains(series.id));
+    if (hasVerifiedSeriesPass) {
       return EpisodeEntitlementStatus.unlockedBySeriesPurchase;
     }
 
-    // 4. Permanent single-episode unlock (earned via verified rewarded ad)
+    // Priority 4: Existing server-verified rewarded-ad unlock for this episode.
     if (unlockedEpisodeIds.contains(episode.id)) {
       return EpisodeEntitlementStatus.unlockedByAd;
     }
 
+    // Priority 5: Locked (show unlock options).
     return EpisodeEntitlementStatus.locked;
   }
 
