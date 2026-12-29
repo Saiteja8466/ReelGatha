@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/theme/app_colors.dart';
+import 'package:reelgatha/core/network/live_app_state.dart';
 import 'package:reelgatha/core/widgets/guest_auth_prompt.dart';
 import 'package:reelgatha/core/widgets/responsive_center.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
@@ -13,6 +14,7 @@ import 'package:reelgatha/features/notifications/notifications_screen.dart';
 import 'package:reelgatha/features/profile/edit_profile_screen.dart';
 import 'package:reelgatha/features/settings/settings_screen.dart';
 import 'package:reelgatha/features/support/help_support_screen.dart';
+import 'package:reelgatha/features/wallet/wallet_rewards_screen.dart';
 
 /// Complete User Profile hub linking account edit, favourite genres, history,
 /// membership, purchases, settings, and support.
@@ -290,6 +292,17 @@ class ProfileScreen extends StatelessWidget {
                     _push(context, NotificationsScreen(appState: appState)),
               ),
               const SizedBox(height: 8),
+              _ProfileMenuTile(
+                icon: Icons.account_balance_wallet_outlined,
+                title: 'Wallet, Coins & Referrals',
+                subtitle: user.isGuest
+                    ? 'Sign in for daily check-in coins & referral bonuses'
+                    : appState is LiveReelGathaAppState
+                    ? '${(appState as LiveReelGathaAppState).walletSummary.balanceCoins} Coins • Daily IST check-in & referrals'
+                    : 'View coins balance & referral rewards',
+                onTap: () =>
+                    _push(context, WalletRewardsScreen(appState: appState)),
+              ),
               _ProfileMenuTile(
                 icon: Icons.diamond_outlined,
                 title: 'Premium Membership (₹699/mo)',

@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/theme/app_colors.dart';
 import 'package:reelgatha/core/constants/app_constants.dart';
+import 'package:reelgatha/core/network/live_app_state.dart';
 import 'package:reelgatha/core/widgets/guest_auth_prompt.dart';
 import 'package:reelgatha/core/widgets/responsive_center.dart';
 import 'package:reelgatha/data/models/account_models.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
 import 'package:reelgatha/features/monetization/payment_status_screen.dart';
+import 'package:reelgatha/features/monetization/razorpay_checkout_sheet.dart';
 
 /// Optional ₹699/month Premium Membership, status, recurring disclosures, and cancellation UI.
 class MembershipScreen extends StatefulWidget {
@@ -102,6 +104,25 @@ class _MembershipScreenState extends State<MembershipScreen> {
         'Explicit Consent Required',
         'Please review and check the recurring billing disclosure (₹${AppConstants.monthlyMembershipPriceInr}/month until cancelled) before initiating a subscription.',
       );
+      return;
+    }
+
+    final state = widget.appState;
+    if (state is LiveReelGathaAppState) {
+      final activated = await showRazorpayCheckoutSheet(
+        context,
+        appState: state,
+        productType: 'membership',
+        planCode: 'reelgatha_premium_monthly_699',
+        titleOverride: 'ReelGatha Gold Membership (₹699/mo)',
+      );
+      if (activated && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('ReelGatha Gold Membership activated! Enjoy ad-free streaming.'),
+          ),
+        );
+      }
       return;
     }
 
@@ -379,12 +400,26 @@ class _MembershipScreenState extends State<MembershipScreen> {
                       SizedBox(
                         width: double.infinity,
                         child: OutlinedButton.icon(
-                          onPressed: () {
+                          onPressed: () async {
                             if (isGuest) {
                               showGuestAuthPrompt(
                                 context,
                                 appState: widget.appState,
                                 feature: GuestRestrictedFeature.membership,
+                              );
+                            } else if (widget.appState is LiveReelGathaAppState &&
+                                widget.appState.hasActiveMembership &&
+                                widget.appState.membership.autoRenew) {
+                              final liveState =
+                                  widget.appState as LiveReelGathaAppState;
+                              await liveState.cancelSubscriptionWithBackend();
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Subscription auto-renew cancelled. Access stays active until period end.',
+                                  ),
+                                ),
                               );
                             } else {
                               _showPendingBillingNotice(
@@ -412,6 +447,8 @@ class _MembershipScreenState extends State<MembershipScreen> {
                   label: Text(
                     isGuest
                         ? 'Login to Subscribe (₹${readiness.monthlyMembershipPriceInr}/mo)'
+                        : widget.appState is LiveReelGathaAppState
+                        ? 'Subscribe with Razorpay (₹${readiness.monthlyMembershipPriceInr}/month)'
                         : readiness.isPlayBillingConfigured
                         ? 'Subscribe for ₹${readiness.monthlyMembershipPriceInr}/month'
                         : 'Subscribe (Test Billing Pending Phase 5)',

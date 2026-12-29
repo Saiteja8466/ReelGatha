@@ -179,3 +179,15 @@
   - Enforced exact `plan_code = 'reelgatha_premium_monthly_699'`, `69900` paise (`₹699`), `INR` currency, and `subscription.provider = payment_transactions.provider`.
   - Validated legal subscription status transitions and rejected `series_purchase` (₹2) transactions across trigger, sync RPC, and entitlement checks.
 - Extended `supabase/scripts/validate_migration.py`, `DATABASE_SCHEMA.md`, and `SUPABASE_MIGRATION_AUDIT_REPORT.md`. `supabase/migrations/202612290001_initial_schema.sql` remains unmodified.
+
+
+---
+
+## Entry 010 — End-to-End OTT Platform (`backend/`, `admin/`, `mobile/`, Migration `0003`, Razorpay & Video Streaming)
+
+**What changed:**
+- **Database (`supabase/migrations/202612290003_full_ott_backend_wallet_seasons.sql` + `supabase/scripts/validate_migration.py`):** Added `seasons`, `video_assets`, `membership_plans`, Razorpay columns/provider support, `wallets`, `wallet_transactions`, `reward_claims`, `user_referral_codes`, `referrals`, and server wallet/checkin/referral RPCs. Validated with 223+ static checks.
+- **Node/TypeScript Backend (`backend/`):** Built Express OTT API server with zero-setup `node:sqlite` + optional `pg` Postgres health check, JWT auth + RBAC, Admin drama/season/episode/poster/banner/thumbnail/MP4 upload endpoints, HMAC-signed HTTP `206 Partial Content` streaming (blocking direct video URL bypasses with `403`), Wallet/Daily IST Check-in/Coin Unlock/Referral system, IST 10/day rewarded-ad verification, and Razorpay INR order creation + HMAC signature & webhook verification + cancellation + admin refunds. Verified with end-to-end HTTP integration tests (`npm test`: 5/5 passed).
+- **Next.js Admin Console (`admin/`):** Built Obsidian & Gold App Router Studio Console wired to live backend (`OverviewTab`, `DramasTab` with live upload progress & video preview modal, `UsersTab`, `MonetizationTab`, `OperationsTab`). Verified `tsc --noEmit` & production `next build` succeed cleanly.
+- **Flutter App Connected End-to-End (`mobile/`):** Added `BackendApiClient`, `LiveReelGathaAppState`, `BackendCatalogRepository`, `BackendVideoStreamRepository`, `WalletRewardsScreen`, `RazorpayCheckoutSheet`, `VideoPlayerController` integration in `VideoPlayerScreen`, cast/seasons credits in `SeriesDetailsScreen`, live inline Auth error banners, Referral Code field in `RegisterScreen`, and `backend_integration_test.dart`.
+- **Deployment & Docs:** Added `README.md`, `DEPLOYMENT.md`, `API_DOCUMENTATION.md`, `VIDEO_HOSTING_AND_LIMITS.md`, `render.yaml`, `.env.example`, updated `.gitignore`.

@@ -17,6 +17,7 @@ from typing import Iterable
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 MIGRATION_PATH = ROOT / "supabase" / "migrations" / "202612290001_initial_schema.sql"
 MIGRATION_002_PATH = ROOT / "supabase" / "migrations" / "202612290002_monetization_membership_hardening.sql"
+MIGRATION_003_PATH = ROOT / "supabase" / "migrations" / "202612290003_full_ott_backend_wallet_seasons.sql"
 SCHEMA_DOC_PATH = ROOT / "DATABASE_SCHEMA.md"
 
 EXPECTED_TABLES = [
@@ -402,6 +403,46 @@ def validate() -> int:
             checks.append(("set search_path = pg_catalog, public" in fn_span.lower(), f"Migration 0002 public.{fn_name} missing locked search_path"))
 
         checks.append(("service_role_key" not in raw_sql_2.lower() and "sk_live" not in raw_sql_2.lower(), "Potential secret key string found in migration 0002"))
+
+    # 7c. Additive migration 0003 checks (seasons, video_assets, membership_plans, razorpay, wallet, rewards, referrals)
+    checks.append((MIGRATION_003_PATH.exists(), f"Missing additive migration {MIGRATION_003_PATH}"))
+    if MIGRATION_003_PATH.exists():
+        raw_sql_3 = MIGRATION_003_PATH.read_text(encoding="utf-8")
+        cleaned_3 = strip_sql_comments(raw_sql_3)
+        check_balanced_parentheses(cleaned_3)
+        funcs_3 = extract_function_blocks(cleaned_3)
+        low_3 = cleaned_3.lower()
+
+        for tbl3 in (
+            "seasons",
+            "video_assets",
+            "membership_plans",
+            "wallets",
+            "wallet_transactions",
+            "reward_claims",
+            "user_referral_codes",
+            "referrals",
+        ):
+            checks.append((bool(re.search(rf"create\s+table\s+if\s+not\s+exists\s+public\.{tbl3}", low_3)), f"Migration 0003 missing table public.{tbl3}"))
+            checks.append((bool(re.search(rf"alter\s+table\s+public\.{tbl3}\s+enable\s+row\s+level\s+security", low_3)), f"Migration 0003 missing RLS on public.{tbl3}"))
+            checks.append((bool(re.search(rf"revoke\s+all\s+on\s+table\s+public\.{tbl3}\s+from\s+public,\s*anon,\s*authenticated", low_3)), f"Migration 0003 missing REVOKE ALL on public.{tbl3}"))
+
+        checks.append(("'razorpay'" in low_3 and "razorpay_order_id" in low_3 and "razorpay_payment_id" in low_3, "Migration 0003 missing Razorpay columns/provider"))
+        checks.append(("referrer_user_id <> referred_user_id" in re.sub(r"\s+", " ", low_3), "Migration 0003 missing self-referral guard"))
+
+        for fn_sig3 in (
+            "apply_wallet_transaction_server(uuid, text, integer, text, text)",
+            "claim_daily_checkin_server(uuid)",
+            "unlock_episode_with_coins_server(uuid, uuid, uuid, integer)",
+        ):
+            esc3 = re.escape(fn_sig3.lower())
+            checks.append((bool(re.search(rf"revoke\s+all\s+on\s+function\s+public\.{esc3}\s+from\s+public,\s*anon,\s*authenticated", low_3)), f"Migration 0003 public.{fn_sig3} not revoked from clients"))
+            checks.append((bool(re.search(rf"grant\s+execute\s+on\s+function\s+public\.{esc3}\s+to\s+service_role", low_3)), f"Migration 0003 public.{fn_sig3} missing service_role grant"))
+
+        for fn_name, fn_span in funcs_3.items():
+            checks.append(("set search_path = pg_catalog, public" in fn_span.lower(), f"Migration 0003 public.{fn_name} missing locked search_path"))
+
+        checks.append(("service_role_key" not in raw_sql_3.lower() and "sk_live" not in raw_sql_3.lower(), "Potential secret key string found in migration 0003"))
 
     # Verify no hardcoded secret-looking tokens
     checks.append(("service_role_key" not in raw_sql.lower() and "sk_live" not in raw_sql.lower(), "Potential secret key string found in migration"))

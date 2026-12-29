@@ -274,3 +274,19 @@ Created as a separate additive migration so `202612290001_initial_schema.sql` re
   - Updated `check_episode_entitlement_server(uuid, uuid)` checking Priority `1. free_episode -> 2. active verified ₹699 membership (plan_code, provider, revoked_at & benefits_json) -> 3. active 24h ₹2 series_purchase -> 4. rewarded-ad episode_unlock -> 5. locked`
   - `expire_lapsed_entitlements_server()`
 - **Auth-scoped summary RPC (`authenticated` only):** `get_my_monetization_state()` scoped strictly to `auth.uid()` (returns `NULL` for unauthenticated guests and joins verified ₹699 transactions).
+
+
+---
+
+## Additive Migration 0003 — Seasons, Video Assets, Cast, Membership Plans, Razorpay & Wallet/Rewards (`202612290003_full_ott_backend_wallet_seasons.sql`)
+
+Extends the PostgreSQL schema without altering `0001` or `0002` history:
+- **`series` additions:** `cast_info jsonb`, `trailer_url text`.
+- **New tables (`16–22` in PostgreSQL):**
+  - `seasons` (`series_id`, unique `(series_id, season_number)`, `publication_status`).
+  - `video_assets` (stores storage metadata only: `storage_provider` `'local_fs' | 'supabase_storage' | 'cloudflare_r2' | 'cloudflare_stream' | 'external_hls'`, `object_key`, `hls_manifest_url`, `mime_type`, `file_size_bytes`, `processing_status`).
+  - `episodes` adds `season_id` & `video_asset_ref` FK to `video_assets`.
+  - `membership_plans` (`reelgatha_premium_monthly_699`, quarterly, annual plans in `INR`).
+  - `payment_transactions` & `subscriptions` widened to support `'razorpay'` alongside `'google_play'` / `'revenuecat'`, adding `razorpay_order_id`, `razorpay_payment_id`, `razorpay_signature_verified`, `plan_id`, `razorpay_subscription_id`.
+  - `wallets`, `wallet_transactions` (immutable append ledger with `balance_after >= 0` & atomic `apply_wallet_transaction_server`), `reward_claims` (`UNIQUE(user_id, reward_type, reward_date_ist)`), `user_referral_codes`, `referrals` (`referrer_user_id <> referred_user_id`).
+- **Updated server RPCs (`SECURITY DEFINER`, `service_role` only):** `claim_daily_checkin_server`, `unlock_episode_with_coins_server`, `redeem_referral_code_server`, updated `handle_new_user`.

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/theme/app_colors.dart';
+import 'package:reelgatha/core/network/live_app_state.dart';
 import 'package:reelgatha/core/widgets/reelgatha_logo.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
 import 'package:reelgatha/features/auth/forgot_password_screen.dart';
@@ -28,6 +29,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
   bool _isSubmitting = false;
+  String? _errorMessage;
 
   @override
   void dispose() {
@@ -39,11 +41,23 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
-    setState(() => _isSubmitting = true);
-    await widget.appState.signInPreview(
-      email: _emailController.text,
-      password: _passwordController.text,
-    );
+    setState(() {
+      _isSubmitting = true;
+      _errorMessage = null;
+    });
+    try {
+      await widget.appState.signInPreview(
+        email: _emailController.text,
+        password: _passwordController.text,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _errorMessage = e.toString();
+      });
+      return;
+    }
     if (!mounted) return;
     setState(() => _isSubmitting = false);
 
@@ -119,12 +133,35 @@ class _LoginScreenState extends State<LoginScreen> {
                         border: Border.all(color: AppColors.goldBorder),
                       ),
                       child: Text(
-                        isCloud
+                        widget.appState is LiveReelGathaAppState
+                            ? ((widget.appState as LiveReelGathaAppState)
+                                      .isBackendOnline
+                                  ? 'Connected to ReelGatha Cloud API'
+                                  : 'Backend unreachable — offline catalog mode')
+                            : isCloud
                             ? 'Connected to Supabase Auth'
                             : 'Local Auth Preview Mode — Supabase Auth & Google OAuth connect in Phase 3.',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ),
+                    if (_errorMessage != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.error.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.error),
+                        ),
+                        child: Text(
+                          _errorMessage!,
+                          style: const TextStyle(
+                            color: AppColors.error,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 18),
                     TextFormField(
                       controller: _emailController,

@@ -12,6 +12,7 @@ import 'package:reelgatha/data/repositories/catalog_repository.dart';
 import 'package:reelgatha/data/repositories/service_contracts.dart';
 import 'package:reelgatha/domain/monetization/entitlement_evaluator.dart';
 import 'package:reelgatha/features/episodes/widgets/unlock_options_sheet.dart';
+import 'package:video_player/video_player.dart';
 
 /// Full-screen portrait OTT episode player with quality, speed, auto-play next,
 /// episode navigation, and watch-progress syncing (Cloudflare Stream HLS ready).
@@ -48,6 +49,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
 
   Timer? _playbackTicker;
   Timer? _countdownTimer;
+  VideoPlayerController? _videoController;
+  bool _hasActiveVideoController = false;
 
   @override
   void initState() {
@@ -79,7 +82,33 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     });
     _playbackTicker?.cancel();
     _countdownTimer?.cancel();
+    _videoController?.removeListener(_onVideoTick);
+    _videoController?.dispose();
     super.dispose();
+  }
+
+  void _onVideoTick() {
+    final ctrl = _videoController;
+    if (ctrl == null || !mounted || !ctrl.value.isInitialized) return;
+    final pos = ctrl.value.position.inSeconds;
+    final dur = ctrl.value.duration.inSeconds;
+    if (pos != _positionSeconds) {
+      setState(() => _positionSeconds = pos.clamp(0, dur > 0 ? dur : _currentEpisode.durationSeconds));
+    }
+    if (dur > 0 && !ctrl.value.isPlaying && pos >= dur) {
+      _isPlaying = false;
+      _onEpisodeCompleted();
+    }
+  }
+
+  Future<void> _disposeVideoController() async {
+    final prev = _videoController;
+    _videoController = null;
+    _hasActiveVideoController = false;
+    if (prev != null) {
+      prev.removeListener(_onVideoTick);
+      await prev.dispose();
+    }
   }
 
   Future<void> _resolveStreamAndStart() async {
@@ -87,6 +116,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       _isLoadingStream = true;
       _streamError = null;
     });
+    await _disposeVideoController();
     try {
       final status = widget.appState.evaluateEpisodeEntitlement(
         widget.series,
@@ -99,6 +129,37 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
             isGuest: widget.appState.isGuest,
             entitlementStatus: status,
           );
+      if (!mounted) return;
+
+      final url = descriptor.signedHlsUrl;
+      if (url != null && url.isNotEmpty) {
+        try {
+          final ctrl = VideoPlayerController.networkUrl(Uri.parse(url));
+          await ctrl.initialize();
+          if (_positionSeconds > 0) {
+            await ctrl.seekTo(Duration(seconds: _positionSeconds));
+          }
+          await ctrl.setPlaybackSpeed(_playbackSpeed);
+          if (_isPlaying) {
+            await ctrl.play();
+          }
+          ctrl.addListener(_onVideoTick);
+          if (mounted) {
+            setState(() {
+              _videoController = ctrl;
+              _hasActiveVideoController = true;
+              _playbackDescriptor = descriptor;
+              _isLoadingStream = false;
+            });
+            return;
+          } else {
+            await ctrl.dispose();
+          }
+        } catch (_) {
+          // Fallback to preview timer cleanly if device/test runtime cannot open codec
+        }
+      }
+
       if (!mounted) return;
       setState(() {
         _playbackDescriptor = descriptor;
@@ -176,6 +237,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       _nextEpisodeCountdown = null;
       _isPlaying = !_isPlaying;
     });
+    if (_hasActiveVideoController && _videoController != null) {
+      if (_isPlaying) {
+        _videoController!.play();
+      } else {
+        _videoController!.pause();
+        _persistCurrentProgress();
+      }
+      return;
+    }
     if (_isPlaying) {
       _startTicker();
     } else {
@@ -185,12 +255,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   }
 
   void _seekBy(int deltaSeconds) {
+    final nextPos = (_positionSeconds + deltaSeconds).clamp(
+      0,
+      _currentEpisode.durationSeconds,
+    );
     setState(() {
-      _positionSeconds = (_positionSeconds + deltaSeconds).clamp(
-        0,
-        _currentEpisode.durationSeconds,
-      );
+      _positionSeconds = nextPos;
     });
+    if (_hasActiveVideoController && _videoController != null) {
+      _videoController!.seekTo(Duration(seconds: nextPos));
+    }
     _persistCurrentProgress();
   }
 
@@ -332,6 +406,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                     title: Text('${s}x'),
                     onTap: () {
                       setState(() => _playbackSpeed = s);
+                      _videoController?.setPlaybackSpeed(s);
                       Navigator.of(sheetContext).pop();
                     },
                   ),
@@ -473,23 +548,33 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                 // 9:16 portrait stage
                 Center(
                   child: AspectRatio(
-                    aspectRatio: 9 / 16,
-                    child: DramaPosterArtwork(
-                      title: title,
-                      genre: widget.series.genreName,
-                      languageCode: widget.series.languageCode,
-                      primaryColor: widget.series.primaryColor,
-                      accentColor: widget.series.accentColor,
-                      motifSeed:
-                          widget.series.motifSeed +
-                          _currentEpisode.episodeNumber,
-                      showTitleOverlay: false,
-                    ),
+                    aspectRatio: _hasActiveVideoController &&
+                            _videoController != null &&
+                            _videoController!.value.isInitialized &&
+                            _videoController!.value.aspectRatio > 0
+                        ? _videoController!.value.aspectRatio
+                        : 9 / 16,
+                    child: _hasActiveVideoController &&
+                            _videoController != null &&
+                            _videoController!.value.isInitialized
+                        ? VideoPlayer(_videoController!)
+                        : DramaPosterArtwork(
+                            title: title,
+                            genre: widget.series.genreName,
+                            languageCode: widget.series.languageCode,
+                            primaryColor: widget.series.primaryColor,
+                            accentColor: widget.series.accentColor,
+                            motifSeed:
+                                widget.series.motifSeed +
+                                _currentEpisode.episodeNumber,
+                            showTitleOverlay: false,
+                          ),
                   ),
                 ),
 
                 // Center preview playback indicator, loading, or error recovery state
-                Center(
+                if (!_hasActiveVideoController || _isLoadingStream || _streamError != null)
+                  Center(
                   child: _isLoadingStream
                       ? const CinematicLoader(label: 'Preparing stream...')
                       : _streamError != null
@@ -692,7 +777,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                                       () => _positionSeconds = value.round(),
                                     );
                                   },
-                                  onChangeEnd: (_) => _persistCurrentProgress(),
+                                  onChangeEnd: (value) {
+                                    _videoController?.seekTo(
+                                      Duration(seconds: value.round()),
+                                    );
+                                    _persistCurrentProgress();
+                                  },
                                 ),
                               ),
                               Text(

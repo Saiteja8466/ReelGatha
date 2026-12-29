@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/theme/app_colors.dart';
+import 'package:reelgatha/core/network/live_app_state.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
 import 'package:reelgatha/features/auth/otp_verification_screen.dart';
 import 'package:reelgatha/features/shell/main_shell_screen.dart';
@@ -25,8 +26,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _referralController = TextEditingController();
   bool _obscurePassword = true;
   bool _isSubmitting = false;
+  String? _errorMessage;
 
   @override
   void dispose() {
@@ -34,19 +37,43 @@ class _RegisterScreenState extends State<RegisterScreen> {
     _emailController.dispose();
     _phoneController.dispose();
     _passwordController.dispose();
+    _referralController.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
-    setState(() => _isSubmitting = true);
-    await widget.appState.registerPreview(
-      fullName: _nameController.text,
-      email: _emailController.text,
-      phoneNumber: _phoneController.text,
-      password: _passwordController.text,
-    );
+    setState(() {
+      _isSubmitting = true;
+      _errorMessage = null;
+    });
+    try {
+      final state = widget.appState;
+      if (state is LiveReelGathaAppState) {
+        await state.registerWithReferral(
+          fullName: _nameController.text,
+          email: _emailController.text,
+          phoneNumber: _phoneController.text,
+          password: _passwordController.text,
+          referralCode: _referralController.text,
+        );
+      } else {
+        await widget.appState.registerPreview(
+          fullName: _nameController.text,
+          email: _emailController.text,
+          phoneNumber: _phoneController.text,
+          password: _passwordController.text,
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _errorMessage = e.toString();
+      });
+      return;
+    }
     if (!mounted) return;
     setState(() => _isSubmitting = false);
 
@@ -156,12 +183,44 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         ),
                       ),
                       validator: (value) {
+                        if ((value ?? '').length < 8 &&
+                            widget.appState is LiveReelGathaAppState) {
+                          return 'Use at least 8 characters';
+                        }
                         if ((value ?? '').length < 6) {
                           return 'Use at least 6 characters';
                         }
                         return null;
                       },
                     ),
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: _referralController,
+                      textCapitalization: TextCapitalization.characters,
+                      decoration: const InputDecoration(
+                        labelText: 'Referral Code (Optional +25 Coins)',
+                        prefixIcon: Icon(Icons.card_giftcard_rounded),
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    if (_errorMessage != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.error.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.error),
+                        ),
+                        child: Text(
+                          _errorMessage!,
+                          style: const TextStyle(
+                            color: AppColors.error,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 18),
                     Container(
                       padding: const EdgeInsets.all(12),
@@ -171,7 +230,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         border: Border.all(color: AppColors.borderSubtle),
                       ),
                       child: Text(
-                        'Local Preview Mode: No cloud account is created yet. Supabase Auth connects in Phase 3.',
+                        widget.appState is LiveReelGathaAppState
+                            ? 'Live Registration: Earn +25 Welcome Coins (+50 with friend referral) synced on ReelGatha backend.'
+                            : 'Local Preview Mode: No cloud account is created yet. Supabase Auth connects in Phase 3.',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ),

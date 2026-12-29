@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/theme/app_colors.dart';
 import 'package:reelgatha/core/constants/app_strings.dart';
+import 'package:reelgatha/core/network/live_app_state.dart';
 import 'package:reelgatha/core/widgets/cinematic_error_state.dart';
 import 'package:reelgatha/core/widgets/cinematic_loader.dart';
 import 'package:reelgatha/core/widgets/drama_poster_art.dart';
@@ -428,6 +429,77 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
                       style: Theme.of(context).textTheme.bodyLarge,
                     ),
                     const SizedBox(height: 20),
+
+                    // Cast & Seasons metadata from backend (when available)
+                    if (widget.appState is LiveReelGathaAppState) ...[
+                      Builder(
+                        builder: (_) {
+                          final extras = (widget.appState as LiveReelGathaAppState)
+                              .seriesExtras(widget.series.id);
+                          if (extras == null ||
+                              (extras.castInfo.isEmpty && extras.seasons.isEmpty)) {
+                            return const SizedBox.shrink();
+                          }
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 18),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (extras.seasons.isNotEmpty)
+                                  Wrap(
+                                    spacing: 8,
+                                    children: [
+                                      for (final season in extras.seasons)
+                                        Chip(
+                                          avatar: const Icon(
+                                            Icons.playlist_play_rounded,
+                                            size: 16,
+                                            color: AppColors.goldBright,
+                                          ),
+                                          label: Text(season.title),
+                                        ),
+                                    ],
+                                  ),
+                                if (extras.castInfo.isNotEmpty) ...[
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    'Cast & Credits',
+                                    style: Theme.of(context).textTheme.titleMedium,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: [
+                                      for (final c in extras.castInfo)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 6,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: AppColors.charcoalCard,
+                                            borderRadius: BorderRadius.circular(10),
+                                            border: Border.all(
+                                              color: AppColors.borderSubtle,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            c.characterName.isNotEmpty
+                                                ? '${c.name} (${c.characterName})'
+                                                : '${c.name} • ${c.role}',
+                                            style: const TextStyle(fontSize: 12),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ],
 
                     // Monetization guide
                     MonetizationInfoCard(

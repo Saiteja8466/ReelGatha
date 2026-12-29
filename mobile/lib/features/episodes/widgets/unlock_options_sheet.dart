@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/theme/app_colors.dart';
 import 'package:reelgatha/core/constants/app_constants.dart';
+import 'package:reelgatha/core/network/live_app_state.dart';
 import 'package:reelgatha/core/widgets/guest_auth_prompt.dart';
 import 'package:reelgatha/data/models/episode_model.dart';
 import 'package:reelgatha/data/models/series_model.dart';
@@ -9,6 +10,7 @@ import 'package:reelgatha/features/auth/login_screen.dart';
 import 'package:reelgatha/features/auth/register_screen.dart';
 import 'package:reelgatha/features/monetization/membership_screen.dart';
 import 'package:reelgatha/features/monetization/payment_status_screen.dart';
+import 'package:reelgatha/features/monetization/razorpay_checkout_sheet.dart';
 
 /// Shows a Phase 1 episode preview modal for free episodes before Phase 4 video player wiring.
 void showEpisodePreviewModal(
@@ -316,15 +318,52 @@ void showUnlockOptionsSheet(
                       final res = await appState.requestRewardedAdUnlock(
                         series: series,
                         episode: episode,
-                        adVerificationId: 'pending_ssv_${episode.id}',
+                        adVerificationId: appState is LiveReelGathaAppState
+                            ? 'ad_${episode.id}_${DateTime.now().millisecondsSinceEpoch}'
+                            : 'pending_ssv_${episode.id}',
                       );
                       if (!sheetContext.mounted) return;
+                      if (res.isVerified) {
+                        Navigator.of(sheetContext).pop();
+                        ScaffoldMessenger.of(sheetContext).showSnackBar(
+                          SnackBar(content: Text(res.message)),
+                        );
+                        return;
+                      }
                       showServerVerificationRequiredDialog(
                         'Server-Side Ad Verification Required',
                         res.message,
                       );
                     },
                   ),
+                  if (appState is LiveReelGathaAppState && !isGuest) ...[
+                    const SizedBox(height: 10),
+                    _OptionCard(
+                      icon: Icons.monetization_on_outlined,
+                      title: 'Unlock with ${appState.walletSummary.coinUnlockCost} Wallet Coins',
+                      subtitle:
+                          'Available balance: ${appState.walletSummary.balanceCoins} coins • Instant permanent episode unlock.',
+                      badge: '${appState.walletSummary.balanceCoins} COINS',
+                      onTap: () async {
+                        try {
+                          await appState.unlockEpisodeWithCoins(episode);
+                          if (!sheetContext.mounted) return;
+                          Navigator.of(sheetContext).pop();
+                          ScaffoldMessenger.of(sheetContext).showSnackBar(
+                            const SnackBar(
+                              content: Text('Episode unlocked using ReelGatha Coins!'),
+                            ),
+                          );
+                        } catch (e) {
+                          if (!sheetContext.mounted) return;
+                          showServerVerificationRequiredDialog(
+                            'Coin Unlock Unavailable',
+                            e.toString(),
+                          );
+                        }
+                      },
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   _OptionCard(
                     icon: Icons.workspace_premium_rounded,
@@ -338,6 +377,24 @@ void showUnlockOptionsSheet(
                         await promptGuestForFeature(
                           GuestRestrictedFeature.seriesPurchase,
                         );
+                        return;
+                      }
+                      if (appState is LiveReelGathaAppState) {
+                        final paid = await showRazorpayCheckoutSheet(
+                          sheetContext,
+                          appState: appState,
+                          productType: 'series_pass',
+                          seriesId: series.id,
+                          titleOverride: '₹${series.seriesPriceInr} 24h Series Pass',
+                        );
+                        if (paid && sheetContext.mounted) {
+                          Navigator.of(sheetContext).pop();
+                          ScaffoldMessenger.of(sheetContext).showSnackBar(
+                            const SnackBar(
+                              content: Text('24-Hour Series Pass activated via Razorpay!'),
+                            ),
+                          );
+                        }
                         return;
                       }
                       final res = await appState.requestSeriesPassPurchase(
