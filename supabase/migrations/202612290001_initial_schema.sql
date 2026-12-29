@@ -334,6 +334,13 @@ create policy "Public read published episodes metadata" on public.episodes
   for select using (
     publication_status = 'published'
     and (release_date is null or release_date <= now())
+    and exists (
+      select 1
+      from public.series s
+      where s.id = series_id
+        and s.publication_status = 'published'
+        and (s.release_date is null or s.release_date <= now())
+    )
   );
 
 -- ============================================================================
@@ -400,12 +407,13 @@ create table if not exists public.payment_transactions (
   provider_transaction_id text not null,
   provider_purchase_token_hash text,
   product_id text not null,
-  series_id uuid references public.series(id),
-  amount_paise integer not null,
-  currency text not null default 'INR',
+  series_id uuid references public.series(id) on delete restrict,
+  amount_paise integer not null check (amount_paise >= 0),
+  currency text not null default 'INR' check (currency ~ '^[A-Z]{3}$'),
   status text not null check (status in ('pending', 'verified', 'failed', 'refunded', 'chargeback')),
   is_sandbox boolean not null default true,
   raw_verification_payload jsonb,
+  verified_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (provider, provider_transaction_id)
@@ -418,6 +426,24 @@ drop trigger if exists trg_payment_transactions_updated_at on public.payment_tra
 create trigger trg_payment_transactions_updated_at
   before update on public.payment_transactions
   for each row execute function public.set_updated_at();
+
+create or replace function public.stamp_payment_transaction_verified_at()
+returns trigger
+language plpgsql
+set search_path = pg_catalog, public
+as $$
+begin
+  if new.status = 'verified' and new.verified_at is null then
+    new.verified_at := now();
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_payment_transactions_verified_at on public.payment_transactions;
+create trigger trg_payment_transactions_verified_at
+  before insert or update on public.payment_transactions
+  for each row execute function public.stamp_payment_transaction_verified_at();
 
 alter table public.payment_transactions enable row level security;
 revoke all on table public.payment_transactions from public, anon, authenticated;
@@ -433,6 +459,7 @@ grant select (
   currency,
   status,
   is_sandbox,
+  verified_at,
   created_at,
   updated_at
 ) on table public.payment_transactions to authenticated;
@@ -443,7 +470,7 @@ create policy "Users read own payment transactions" on public.payment_transactio
   for select using (auth.uid() = user_id);
 
 -- ============================================================================
--- 7. EPISODE_UNLOCKS
+-- 7. EPISODE_UNLOCKS (writes strictly restricted to service_role / server RPC)
 -- ============================================================================
 
 create table if not exists public.episode_unlocks (
@@ -455,6 +482,7 @@ create table if not exists public.episode_unlocks (
   ad_verification_id text unique,
   unlocked_at timestamptz not null default now(),
   unique (user_id, episode_id),
+  check (unlock_source <> 'rewarded_ad' or (ad_verification_id is not null and length(btrim(ad_verification_id)) > 0)),
   foreign key (episode_id, series_id) references public.episodes(id, series_id) on delete cascade
 );
 
@@ -471,22 +499,113 @@ create policy "Users read own episode unlocks" on public.episode_unlocks
   for select using (auth.uid() = user_id);
 
 -- ============================================================================
--- 8. SERIES_PURCHASES
+-- 8. SERIES_PURCHASES (24-hour ₹2 passes; one pass per verified transaction)
 -- ============================================================================
 
 create table if not exists public.series_purchases (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.profiles(id) on delete cascade,
   series_id uuid not null references public.series(id) on delete restrict,
-  transaction_id uuid not null references public.payment_transactions(id),
-  status text not null default 'active' check (status in ('active', 'refunded', 'revoked')),
+  transaction_id uuid not null unique references public.payment_transactions(id) on delete restrict,
+  status text not null default 'active' check (status in ('active', 'expired', 'refunded', 'revoked')),
   purchased_at timestamptz not null default now(),
+  expires_at timestamptz not null default (now() + interval '24 hours'),
   revoked_at timestamptz,
-  unique (user_id, series_id)
+  check (expires_at > purchased_at and extract(epoch from (expires_at - purchased_at)) = 86400),
+  check (status not in ('refunded', 'revoked') or revoked_at is not null),
+  check (status <> 'active' or revoked_at is null)
 );
 
-create index if not exists idx_series_purchases_user_status
-  on public.series_purchases (user_id, status);
+create index if not exists idx_series_purchases_active_access
+  on public.series_purchases (user_id, series_id, expires_at desc)
+  where status = 'active' and revoked_at is null;
+
+create index if not exists idx_series_purchases_user_purchased
+  on public.series_purchases (user_id, purchased_at desc);
+
+-- Enforce verified payment transaction linkage and exact 24-hour validity window
+create or replace function public.guard_series_purchase_integrity()
+returns trigger
+language plpgsql
+set search_path = pg_catalog, public
+as $$
+declare
+  v_tx public.payment_transactions%rowtype;
+begin
+  select *
+    into v_tx
+  from public.payment_transactions
+  where id = new.transaction_id;
+
+  if not found then
+    raise exception 'Invalid series purchase: transaction_id % not found', new.transaction_id;
+  end if;
+
+  if v_tx.user_id <> new.user_id or v_tx.series_id is distinct from new.series_id then
+    raise exception 'Invalid series purchase: transaction ownership or series_id mismatch';
+  end if;
+
+  if v_tx.transaction_type <> 'series_purchase' then
+    raise exception 'Invalid series purchase: transaction_type must be series_purchase';
+  end if;
+
+  -- Lock expires_at to exact 24 hours from purchased_at
+  new.expires_at := new.purchased_at + interval '24 hours';
+
+  if tg_op = 'UPDATE' then
+    if old.status in ('refunded', 'revoked') and new.status = 'active' then
+      raise exception 'Forbidden: refunded or revoked series purchase cannot be reactivated';
+    end if;
+    if new.purchased_at is distinct from old.purchased_at then
+      raise exception 'Forbidden: purchased_at is immutable once recorded';
+    end if;
+  end if;
+
+  if new.status = 'active' then
+    if v_tx.status <> 'verified' then
+      raise exception 'Forbidden: active series purchase requires a verified payment transaction';
+    end if;
+    if new.revoked_at is not null then
+      raise exception 'Invalid series purchase: active purchase cannot have revoked_at';
+    end if;
+  elsif new.status in ('refunded', 'revoked') then
+    new.revoked_at := coalesce(new.revoked_at, now());
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_series_purchases_integrity on public.series_purchases;
+create trigger trg_series_purchases_integrity
+  before insert or update on public.series_purchases
+  for each row execute function public.guard_series_purchase_integrity();
+
+-- Automatically revoke series access when a linked transaction is refunded or charged back
+create or replace function public.sync_series_purchase_refund()
+returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+begin
+  if new.status in ('refunded', 'chargeback') and old.status is distinct from new.status then
+    update public.series_purchases
+    set status = 'refunded',
+        revoked_at = coalesce(revoked_at, now())
+    where transaction_id = new.id
+      and status <> 'refunded';
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function public.sync_series_purchase_refund() from public, anon, authenticated;
+
+drop trigger if exists trg_payment_transactions_refund_sync on public.payment_transactions;
+create trigger trg_payment_transactions_refund_sync
+  after update of status on public.payment_transactions
+  for each row execute function public.sync_series_purchase_refund();
 
 alter table public.series_purchases enable row level security;
 revoke all on table public.series_purchases from public, anon, authenticated;
@@ -564,7 +683,7 @@ create table if not exists public.subscriptions (
   provider_subscription_id text not null unique,
   status text not null check (status in ('active', 'grace_period', 'cancelled', 'expired', 'refunded', 'paused')),
   price_paise integer not null check (price_paise >= 0),
-  currency text not null default 'INR',
+  currency text not null default 'INR' check (currency ~ '^[A-Z]{3}$'),
   benefits_json jsonb not null default '{"ad_free": true, "premium_series": true, "premium_episodes": true, "exclusive_content": true}'::jsonb,
   current_period_start timestamptz not null,
   current_period_end timestamptz not null,
@@ -729,3 +848,394 @@ create policy "Users create own support tickets" on public.support_tickets
     and status = 'open'
     and admin_reply is null
   );
+
+-- ============================================================================
+-- 16. SERVER-SIDE MONETIZATION, 24H PASS & REWARDED AD VERIFICATION RPCS
+-- ============================================================================
+-- All functions below are SECURITY DEFINER with search_path locked to
+-- (pg_catalog, public) and strictly revoked from public, anon, and
+-- authenticated so only trusted Edge Functions / backend processes holding
+-- service_role may execute them (never callable directly by Flutter clients).
+
+-- Checks whether a user currently holds an active, unexpired (<= 24h),
+-- unrevoked, and payment-verified series purchase.
+create or replace function public.has_active_series_purchase(
+  p_user_id uuid,
+  p_series_id uuid
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = pg_catalog, public
+as $$
+  select exists (
+    select 1
+    from public.series_purchases sp
+    join public.payment_transactions pt on pt.id = sp.transaction_id
+    where sp.user_id = p_user_id
+      and sp.series_id = p_series_id
+      and sp.status = 'active'
+      and sp.revoked_at is null
+      and sp.purchased_at <= now()
+      and sp.expires_at > now()
+      and pt.user_id = sp.user_id
+      and pt.series_id = sp.series_id
+      and pt.transaction_type = 'series_purchase'
+      and pt.status = 'verified'
+  );
+$$;
+
+revoke all on function public.has_active_series_purchase(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.has_active_series_purchase(uuid, uuid) to service_role;
+
+-- Records a verified 24-hour ₹2 series purchase idempotently from a verified
+-- payment_transactions row (purchased_at = verified timestamp, expires_at = +24h).
+create or replace function public.grant_series_purchase_server(
+  p_user_id uuid,
+  p_series_id uuid,
+  p_transaction_id uuid
+)
+returns public.series_purchases
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_tx public.payment_transactions%rowtype;
+  v_existing public.series_purchases%rowtype;
+  v_created public.series_purchases%rowtype;
+  v_verified_at timestamptz;
+begin
+  if p_user_id is null or p_series_id is null or p_transaction_id is null then
+    raise exception 'p_user_id, p_series_id, and p_transaction_id are required';
+  end if;
+
+  select *
+    into v_tx
+  from public.payment_transactions
+  where id = p_transaction_id
+  for update;
+
+  if not found then
+    raise exception 'Verified payment transaction % not found', p_transaction_id;
+  end if;
+
+  if v_tx.user_id <> p_user_id or v_tx.series_id is distinct from p_series_id then
+    raise exception 'Transaction user_id or series_id mismatch';
+  end if;
+
+  if v_tx.transaction_type <> 'series_purchase' or v_tx.status <> 'verified' then
+    raise exception 'Payment transaction must be verified series_purchase before granting access';
+  end if;
+
+  select *
+    into v_existing
+  from public.series_purchases
+  where transaction_id = p_transaction_id;
+
+  if found then
+    return v_existing;
+  end if;
+
+  v_verified_at := coalesce(v_tx.verified_at, now());
+
+  insert into public.series_purchases (
+    user_id,
+    series_id,
+    transaction_id,
+    status,
+    purchased_at,
+    expires_at,
+    revoked_at
+  )
+  values (
+    p_user_id,
+    p_series_id,
+    p_transaction_id,
+    'active',
+    v_verified_at,
+    v_verified_at + interval '24 hours',
+    null
+  )
+  returning * into v_created;
+
+  return v_created;
+end;
+$$;
+
+revoke all on function public.grant_series_purchase_server(uuid, uuid, uuid) from public, anon, authenticated;
+grant execute on function public.grant_series_purchase_server(uuid, uuid, uuid) to service_role;
+
+-- Atomically grants one permanent rewarded-ad episode unlock while enforcing
+-- server-side AdMob verification uniqueness and the 10/day Asia/Kolkata limit.
+create or replace function public.grant_rewarded_ad_unlock_server(
+  p_user_id uuid,
+  p_series_id uuid,
+  p_episode_id uuid,
+  p_ad_verification_id text
+)
+returns table (
+  unlock_id uuid,
+  unlocks_used_today integer,
+  remaining_today integer,
+  quota_date_ist date
+)
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_today_ist date;
+  v_used integer;
+  v_unlock_id uuid;
+  v_clean_verification_id text;
+  v_user_active boolean;
+  v_ep public.episodes%rowtype;
+  v_series public.series%rowtype;
+begin
+  v_clean_verification_id := nullif(btrim(coalesce(p_ad_verification_id, '')), '');
+  if p_user_id is null or p_series_id is null or p_episode_id is null or v_clean_verification_id is null then
+    raise exception 'user_id, series_id, episode_id, and ad_verification_id are required';
+  end if;
+
+  select p.is_active
+    into v_user_active
+  from public.profiles p
+  where p.id = p_user_id;
+
+  if v_user_active is not true then
+    raise exception 'Account does not exist or is inactive';
+  end if;
+
+  select *
+    into v_series
+  from public.series s
+  where s.id = p_series_id
+    and s.publication_status = 'published'
+    and (s.release_date is null or s.release_date <= now());
+
+  if not found then
+    raise exception 'Series is not available';
+  end if;
+
+  select *
+    into v_ep
+  from public.episodes e
+  where e.id = p_episode_id
+    and e.series_id = p_series_id
+    and e.publication_status = 'published'
+    and (e.release_date is null or e.release_date <= now());
+
+  if not found then
+    raise exception 'Episode is not available for this series';
+  end if;
+
+  if v_series.is_premium_only or v_ep.access_rule = 'premium_only' then
+    raise exception 'Premium-only content cannot be unlocked via rewarded ads';
+  end if;
+
+  if v_ep.access_rule = 'free' or v_ep.episode_number <= v_series.free_episode_count then
+    raise exception 'Episode is already free; rewarded ad quota not consumed';
+  end if;
+
+  if exists (
+    select 1
+    from public.episode_unlocks eu
+    where eu.ad_verification_id = v_clean_verification_id
+  ) then
+    raise exception 'Duplicate rewarded ad verification id';
+  end if;
+
+  if exists (
+    select 1
+    from public.episode_unlocks eu
+    where eu.user_id = p_user_id
+      and eu.episode_id = p_episode_id
+  ) then
+    raise exception 'Episode is already unlocked for this user';
+  end if;
+
+  v_today_ist := (now() at time zone 'Asia/Kolkata')::date;
+
+  insert into public.daily_ad_limits (user_id, quota_date_ist, unlocks_used)
+  values (p_user_id, v_today_ist, 0)
+  on conflict (user_id, quota_date_ist) do nothing;
+
+  select d.unlocks_used
+    into v_used
+  from public.daily_ad_limits d
+  where d.user_id = p_user_id
+    and d.quota_date_ist = v_today_ist
+  for update;
+
+  if v_used >= 10 then
+    raise exception 'Daily rewarded ad limit reached (10 per day Asia/Kolkata)';
+  end if;
+
+  update public.daily_ad_limits
+  set unlocks_used = unlocks_used + 1
+  where user_id = p_user_id
+    and quota_date_ist = v_today_ist
+  returning unlocks_used into v_used;
+
+  insert into public.episode_unlocks (
+    user_id,
+    series_id,
+    episode_id,
+    unlock_source,
+    ad_verification_id
+  )
+  values (
+    p_user_id,
+    p_series_id,
+    p_episode_id,
+    'rewarded_ad',
+    v_clean_verification_id
+  )
+  returning id into v_unlock_id;
+
+  return query
+  select v_unlock_id, v_used, greatest(0, 10 - v_used), v_today_ist;
+end;
+$$;
+
+revoke all on function public.grant_rewarded_ad_unlock_server(uuid, uuid, uuid, text) from public, anon, authenticated;
+grant execute on function public.grant_rewarded_ad_unlock_server(uuid, uuid, uuid, text) to service_role;
+
+-- Authoritative server-side episode entitlement & video_asset_id resolver.
+-- Evaluates: published status -> free episodes -> active membership ->
+-- unexpired/unrevoked 24h ₹2 series purchase -> permanent rewarded-ad unlock.
+create or replace function public.check_episode_entitlement_server(
+  p_user_id uuid,
+  p_episode_id uuid
+)
+returns table (
+  has_access boolean,
+  access_reason text,
+  expires_at timestamptz,
+  series_id uuid,
+  video_asset_id text
+)
+language plpgsql
+stable
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_ep public.episodes%rowtype;
+  v_series public.series%rowtype;
+  v_user_active boolean;
+  v_sub_end timestamptz;
+  v_purchase_end timestamptz;
+begin
+  select *
+    into v_ep
+  from public.episodes e
+  where e.id = p_episode_id;
+
+  if not found then
+    return query select false, 'episode_not_found'::text, null::timestamptz, null::uuid, null::text;
+    return;
+  end if;
+
+  select *
+    into v_series
+  from public.series s
+  where s.id = v_ep.series_id;
+
+  if not found
+     or v_series.publication_status <> 'published'
+     or (v_series.release_date is not null and v_series.release_date > now())
+     or v_ep.publication_status <> 'published'
+     or (v_ep.release_date is not null and v_ep.release_date > now()) then
+    return query select false, 'not_published'::text, null::timestamptz, v_ep.series_id, null::text;
+    return;
+  end if;
+
+  if p_user_id is not null then
+    select p.is_active
+      into v_user_active
+    from public.profiles p
+    where p.id = p_user_id;
+
+    if v_user_active is not true then
+      return query select false, 'account_inactive'::text, null::timestamptz, v_series.id, null::text;
+      return;
+    end if;
+  end if;
+
+  -- Free episodes rule (first 6 episodes by default unless marked premium_only)
+  if (v_ep.access_rule = 'free' or v_ep.episode_number <= v_series.free_episode_count)
+     and not v_series.is_premium_only
+     and v_ep.access_rule <> 'premium_only' then
+    return query select true, 'free_episode'::text, null::timestamptz, v_series.id, v_ep.video_asset_id;
+    return;
+  end if;
+
+  if p_user_id is null then
+    return query select false, 'auth_required'::text, null::timestamptz, v_series.id, null::text;
+    return;
+  end if;
+
+  -- Optional active membership (active, grace_period, or cancelled-until-period-end)
+  select s.current_period_end
+    into v_sub_end
+  from public.subscriptions s
+  where s.user_id = p_user_id
+    and s.status in ('active', 'grace_period', 'cancelled')
+    and s.current_period_start <= now()
+    and s.current_period_end > now()
+  order by s.current_period_end desc
+  limit 1;
+
+  if v_sub_end is not null then
+    return query select true, 'subscription'::text, v_sub_end, v_series.id, v_ep.video_asset_id;
+    return;
+  end if;
+
+  if v_series.is_premium_only or v_ep.access_rule = 'premium_only' then
+    return query select false, 'subscription_required'::text, null::timestamptz, v_series.id, null::text;
+    return;
+  end if;
+
+  -- 24-hour ₹2 series purchase (must be active, unrevoked, unexpired, and payment-verified)
+  select sp.expires_at
+    into v_purchase_end
+  from public.series_purchases sp
+  join public.payment_transactions pt on pt.id = sp.transaction_id
+  where sp.user_id = p_user_id
+    and sp.series_id = v_series.id
+    and sp.status = 'active'
+    and sp.revoked_at is null
+    and sp.purchased_at <= now()
+    and sp.expires_at > now()
+    and pt.user_id = sp.user_id
+    and pt.series_id = sp.series_id
+    and pt.transaction_type = 'series_purchase'
+    and pt.status = 'verified'
+  order by sp.expires_at desc
+  limit 1;
+
+  if v_purchase_end is not null then
+    return query select true, 'series_purchase_24h'::text, v_purchase_end, v_series.id, v_ep.video_asset_id;
+    return;
+  end if;
+
+  -- Permanent individual episode unlock (rewarded_ad / admin_grant / promo)
+  if exists (
+    select 1
+    from public.episode_unlocks eu
+    where eu.user_id = p_user_id
+      and eu.episode_id = v_ep.id
+  ) then
+    return query select true, 'episode_unlock'::text, null::timestamptz, v_series.id, v_ep.video_asset_id;
+    return;
+  end if;
+
+  return query select false, 'locked'::text, null::timestamptz, v_series.id, null::text;
+end;
+$$;
+
+revoke all on function public.check_episode_entitlement_server(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.check_episode_entitlement_server(uuid, uuid) to service_role;

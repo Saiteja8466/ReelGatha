@@ -17,11 +17,34 @@
 | **SQL-06** | **Medium** | `user_watch_history` and `episode_unlocks` referenced `episodes(id)` and `series(id)` independently, allowing a mismatched `(episode_id, series_id)` pair. | Added `unique (id, series_id)` on `episodes` and composite foreign keys `(episode_id, series_id)` on both child tables. |
 | **SQL-07** | **Medium** | Missing `trg_admin_users_updated_at`, missing `view_count >= 0` and `current_period_end > current_period_start` / `ends_at >= starts_at` checks, and missing `set search_path` on `set_updated_at()`. | Added missing trigger, date/non-negative `CHECK` constraints, featured/trending/watchlist/unlocks/transactions/tickets indexes, and locked `search_path = pg_catalog, public` on every function. |
 | **SQL-08** | **Low** | Triggers and RLS policies were not re-run idempotent (`drop trigger if exists` / `drop policy if exists`). | Added safe `drop trigger if exists` and `drop policy if exists` guards without touching table rows. |
+| **SQL-09** | **Critical** | `series_purchases` originally had no `expires_at`, used `UNIQUE (user_id, series_id)` (blocking re-purchase after expiry), lacked `'expired'` status, and lacked uniqueness on `transaction_id` (risking transaction replay). | Added `expires_at TIMESTAMPTZ NOT NULL DEFAULT (now() + interval '24 hours')` with exact 24h constraint (`extract(epoch from (expires_at - purchased_at)) = 86400`), removed `UNIQUE (user_id, series_id)`, added `UNIQUE (transaction_id)`, added `'expired'` status, and added partial index `idx_series_purchases_active_access`. |
+| **SQL-10** | **Critical** | Nothing in SQL forced `series_purchases` to match a `verified` `payment_transactions` row or auto-revoked series access when Google Play / RevenueCat reported a refund or chargeback. | Added `guard_series_purchase_integrity()` (`BEFORE INSERT OR UPDATE` on `series_purchases`) verifying transaction ownership, `series_purchase` type, `'verified'` status, exact 24h `expires_at`, immutable `purchased_at`, and non-reactivation of refunded/revoked passes; added `sync_series_purchase_refund()` (`AFTER UPDATE OF status` on `payment_transactions`) and `stamp_payment_transaction_verified_at()` (`payment_transactions.verified_at`). |
+| **SQL-11** | **Critical** | Client access needed assurance that rewarded-ad unlocks and the 10-per-day IST quota can only be mutated server-side, and that playback entitlement checks evaluate expiry and refunds authoritatively. | Locked `episode_unlocks` and `daily_ad_limits` (`SELECT` own only; zero client writes), required non-empty unique `ad_verification_id` for `'rewarded_ad'` unlocks, and added `service_role`-only RPCs: `has_active_series_purchase(uuid, uuid)`, `grant_series_purchase_server(uuid, uuid, uuid)`, `grant_rewarded_ad_unlock_server(uuid, uuid, uuid, text)`, and `check_episode_entitlement_server(uuid, uuid)` (`SECURITY DEFINER`, locked `search_path`, revoked from `PUBLIC`/`anon`/`authenticated`). |
+| **SQL-12** | **Medium** | `episodes` public `SELECT` RLS policy did not verify parent `series` publication status, risking exposure of episode rows under draft/archived series; `payment_transactions` and `subscriptions` lacked 3-letter ISO currency / non-negative `amount_paise` checks. | Tightened `episodes` RLS policy with parent `series` `publication_status = 'published'` and `release_date` check, plus `amount_paise >= 0`, `currency ~ '^[A-Z]{3}$'`, and `series_id ON DELETE RESTRICT`. |
 
 ---
 
-## 2. Deployment Notes
-1. This migration has **not** been executed against any live Supabase project.
-2. When applying via `supabase db push` or Supabase SQL Editor in Phase 3:
-   - Ensure mobile Supabase queries on `episodes` and `payment_transactions` request explicit non-sensitive columns (never `select('*')`).
-   - Store `SUPABASE_SERVICE_ROLE_KEY`, Cloudflare signing keys, and billing verification keys strictly in Edge Function secrets, never in `mobile/`.
+## 2. All 15 Tables Verified
+
+1. `profiles` — Auth-triggered provisioning (`handle_new_user`), column-level update grants, `is_active` guard trigger, own-row RLS.
+2. `genres` — Public read active genres only; `service_role` writes only.
+3. `series` — Public read published & released only; `service_role` writes only.
+4. `episodes` — Public column-restricted metadata read (`video_asset_id` hidden) requiring published episode + published parent series; `service_role` writes only.
+5. `user_watch_history` — Own-row RLS with composite FK `(episode_id, series_id)`.
+6. `user_watchlist` — Own-row RLS.
+7. `episode_unlocks` — Own-row `SELECT` only; `service_role` / `grant_rewarded_ad_unlock_server` writes only; unique non-empty `ad_verification_id` required for `'rewarded_ad'`.
+8. `series_purchases` — Own-row `SELECT` only; 24-hour exact `expires_at` (`purchased_at + interval '24 hours'`), `UNIQUE (transaction_id)`, refund/revocation guards, `service_role` writes only.
+9. `daily_ad_limits` — Own-row `SELECT` only; `Asia/Kolkata` daily cap `<= 10`; `service_role` / `grant_rewarded_ad_unlock_server` writes only.
+10. `subscriptions` — Own-row `SELECT` only; `service_role` writes only.
+11. `payment_transactions` — Own-row column-restricted `SELECT` (`provider_purchase_token_hash` and `raw_verification_payload` hidden); `verified_at` stamp + refund sync trigger; `service_role` writes only.
+12. `advertisements` — Public read active schedule window only; `service_role` writes only.
+13. `notifications` — Own-row `SELECT`; column-restricted `UPDATE (is_read)` + guard trigger.
+14. `support_tickets` — Own-row `SELECT`; restricted `INSERT (user_id, category, subject, description)` enforcing `status = 'open'` and `admin_reply IS NULL`.
+15. `admin_users` — Zero client grants or policies; `is_active_admin(uuid)` executable solely by `service_role`.
+
+---
+
+## 3. Deployment Notes
+1. This migration has **not** been executed against any live Supabase project. Local PostgreSQL tools (`supabase`, `psql`, `docker`) are not installed in this environment, so runtime execution against a real PostgreSQL engine must still occur during Supabase project setup (`supabase db push` or SQL Editor).
+2. Mobile Supabase client queries on `episodes` and `payment_transactions` must always request explicit safe columns rather than `select('*')`.
+3. Never place `SUPABASE_SERVICE_ROLE_KEY`, AdMob SSV secrets, Cloudflare Stream signing keys, or Google Play / RevenueCat server credentials inside `mobile/`. Store them strictly in Supabase Edge Function secrets.

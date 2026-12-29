@@ -84,9 +84,9 @@ Individual vertical episodes (30–40+ per series).
 - `release_date` `timestamptz`
 - `created_at` `timestamptz NOT NULL DEFAULT now()`
 - `updated_at` `timestamptz NOT NULL DEFAULT now()`
-- **Constraints:** `UNIQUE (series_id, episode_number)`
+- **Constraints:** `UNIQUE (series_id, episode_number)`, `UNIQUE (id, series_id)` (supports composite foreign keys preventing cross-series episode mismatches).
 - **Indexes:** `INDEX idx_episodes_series_page ON episodes (series_id, episode_number ASC) WHERE publication_status = 'published'` (powers fast 15-item pagination).
-- **RLS:** Public metadata (`id`, `series_id`, `episode_number`, `title`, `thumbnail_url`, `duration_seconds`, `access_rule`) readable when published; playback tokens are issued ONLY by secure backend function after entitlement check.
+- **RLS:** Public column-level metadata (`id`, `series_id`, `episode_number`, `title`, `description`, `thumbnail_url`, `duration_seconds`, `access_rule`, `publication_status`, `release_date`, `created_at`, `updated_at`) is readable only when BOTH the episode and its parent `series` are `'published'` and released (`release_date IS NULL OR release_date <= now()`). `video_asset_id` is excluded from `anon`/`authenticated` `SELECT` grants and returned only via server-side `check_episode_entitlement_server`.
 
 ### 5. `user_watch_history`
 Tracks watch progress and enables "Continue Watching" + "Resume Watching".
@@ -123,16 +123,21 @@ Permanent per-episode unlock ledger (from rewarded ads or promotional grants).
 - **RLS:** User can `SELECT` own rows only (`auth.uid() = user_id`). **Only backend `service_role` / SECURITY DEFINER RPC can `INSERT`**, never the client directly!
 
 ### 8. `series_purchases`
-Permanent ₹2 (or configured price) one-time series unlock records.
+Time-limited **24-hour** ₹2 (or configured series price) one-time series unlock pass records. Once expired, refunded, or revoked, access stops immediately; users may purchase a fresh 24-hour pass later under a new verified transaction.
 - `id` `uuid PRIMARY KEY DEFAULT gen_random_uuid()`
 - `user_id` `uuid NOT NULL REFERENCES profiles(id) ON DELETE CASCADE`
 - `series_id` `uuid NOT NULL REFERENCES series(id) ON DELETE RESTRICT`
-- `transaction_id` `uuid NOT NULL REFERENCES payment_transactions(id)`
-- `status` `text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'refunded', 'revoked'))`
+- `transaction_id` `uuid NOT NULL UNIQUE REFERENCES payment_transactions(id) ON DELETE RESTRICT`
+- `status` `text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'expired', 'refunded', 'revoked'))`
 - `purchased_at` `timestamptz NOT NULL DEFAULT now()`
+- `expires_at` `timestamptz NOT NULL DEFAULT (now() + interval '24 hours')`
 - `revoked_at` `timestamptz`
-- **Constraints:** `UNIQUE (user_id, series_id)` (or partial unique index `WHERE status = 'active'`)
-- **RLS:** User can `SELECT` own rows only; writes restricted strictly to backend verification functions.
+- **Constraints:** `UNIQUE (transaction_id)` (prevents transaction reuse); `CHECK (expires_at > purchased_at AND extract(epoch FROM (expires_at - purchased_at)) = 86400)` (enforces exact 24h duration); `CHECK (status NOT IN ('refunded', 'revoked') OR revoked_at IS NOT NULL)`; `CHECK (status <> 'active' OR revoked_at IS NULL)`.
+- **Indexes:** Partial index `idx_series_purchases_active_access` on `(user_id, series_id, expires_at DESC) WHERE status = 'active' AND revoked_at IS NULL`; history index `idx_series_purchases_user_purchased` on `(user_id, purchased_at DESC)`.
+- **Triggers:**
+  - `trg_series_purchases_integrity` (`guard_series_purchase_integrity`): forces `expires_at := purchased_at + interval '24 hours'`, requires the referenced `payment_transactions` row to belong to the same `(user_id, series_id)` with `transaction_type = 'series_purchase'` and `status = 'verified'` for active rows, keeps `purchased_at` immutable, and forbids reactivating refunded/revoked rows.
+  - Linked `trg_payment_transactions_refund_sync` (`sync_series_purchase_refund`) automatically sets `status = 'refunded'` and `revoked_at` if the underlying `payment_transactions` row transitions to `'refunded'` or `'chargeback'`.
+- **RLS:** User can `SELECT` own rows only (`auth.uid() = user_id`); `INSERT`/`UPDATE`/`DELETE` restricted strictly to `service_role` / `grant_series_purchase_server`.
 
 ### 9. `daily_ad_limits`
 Enforces max **10 rewarded unlocks per user per day** resetting at **midnight `Asia/Kolkata`**.
@@ -235,3 +240,21 @@ Authorized administrator access control table. **Never exposed to normal app use
 - `created_at` `timestamptz NOT NULL DEFAULT now()`
 - `updated_at` `timestamptz NOT NULL DEFAULT now()`
 - **RLS:** **ZERO public/authenticated client `SELECT`/`INSERT`/`UPDATE`/`DELETE` policies.** Checked exclusively inside server-side functions (`service_role` or `SECURITY DEFINER` admin guard).
+
+---
+
+## Server-Side Security Guards, Triggers & Verification RPCs (Phase 3)
+
+### Column & Trigger Protections Added
+- **`payment_transactions`:** Added `verified_at timestamptz` (auto-stamped via `stamp_payment_transaction_verified_at()`), `ON DELETE RESTRICT` on `series_id`, `CHECK (amount_paise >= 0)`, `CHECK (currency ~ '^[A-Z]{3}$')`, column-level `SELECT` grant (omitting `provider_purchase_token_hash` and `raw_verification_payload`), and `trg_payment_transactions_refund_sync` (`sync_series_purchase_refund()`) to automatically mark any linked `series_purchases` row as `'refunded'` with `revoked_at` upon refund or chargeback.
+- **`episode_unlocks`:** Client writes remain revoked (`SELECT` own only); enforced `CHECK (unlock_source <> 'rewarded_ad' OR (ad_verification_id IS NOT NULL AND length(btrim(ad_verification_id)) > 0))` alongside `UNIQUE (ad_verification_id)` and `UNIQUE (user_id, episode_id)`.
+- **`daily_ad_limits`:** Client writes remain revoked (`SELECT` own only); enforces `quota_date_ist = (now() AT TIME ZONE 'Asia/Kolkata')::date` and `unlocks_used <= 10`.
+- **`subscriptions`:** Client writes remain revoked (`SELECT` own only); enforces `CHECK (currency ~ '^[A-Z]{3}$')` and `CHECK (current_period_end > current_period_start)`.
+
+### Trusted Backend (`service_role` Only) Functions
+All server monetization RPCs use `SECURITY DEFINER`, `SET search_path = pg_catalog, public`, and `REVOKE ALL ... FROM public, anon, authenticated; GRANT EXECUTE ... TO service_role;`:
+1. **`public.has_active_series_purchase(p_user_id uuid, p_series_id uuid) -> boolean`**: Verifies `status = 'active'`, `revoked_at IS NULL`, `purchased_at <= now()`, `expires_at > now()`, and matching `payment_transactions.status = 'verified'`.
+2. **`public.grant_series_purchase_server(p_user_id uuid, p_series_id uuid, p_transaction_id uuid) -> series_purchases`**: Locks verified transaction row, verifies ownership/`series_purchase`/`'verified'` state, and inserts a 24-hour `series_purchases` row idempotently (`expires_at = verified_at + interval '24 hours'`).
+3. **`public.grant_rewarded_ad_unlock_server(p_user_id uuid, p_series_id uuid, p_episode_id uuid, p_ad_verification_id text)`**: Rejects inactive profiles, unpublished or `premium_only` content, already-free or already-unlocked episodes, and duplicate `ad_verification_id`; row-locks today's `Asia/Kolkata` quota (`FOR UPDATE`), enforces `< 10` per IST day, atomically increments `daily_ad_limits`, and inserts `episode_unlocks`.
+4. **`public.check_episode_entitlement_server(p_user_id uuid, p_episode_id uuid)`**: Authoritatively resolves playback eligibility and returns `video_asset_id` strictly to server callers in order: published checks -> free episode rule -> active subscription -> unexpired/unrevoked/verified 24-hour `series_purchases` pass -> permanent `episode_unlocks`.
+5. **`public.get_remaining_ad_unlocks_ist()`**: Callable by `authenticated` strictly for `auth.uid()` (returns `0` if `NULL`), never accepting another user's UUID.

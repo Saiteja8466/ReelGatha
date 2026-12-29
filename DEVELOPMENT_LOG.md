@@ -106,3 +106,22 @@
    - Hid `episodes.video_asset_id`, `payment_transactions.raw_verification_payload`, and `payment_transactions.provider_purchase_token_hash` from `anon`/`authenticated` `SELECT` grants.
    - Added composite `(episode_id, series_id)` foreign keys on `user_watch_history` and `episode_unlocks`, `trg_admin_users_updated_at`, date/count `CHECK` constraints, and additional query indexes.
 3. Validated SQL structure, balanced parentheses/dollar-quotes, topological FK ordering, RLS/REVOKE coverage across all 15 tables, and 3 `SECURITY DEFINER` functions via local Python static analyzer.
+
+
+---
+
+## Entry 005 — Phase 3 Database Finalization (24h Series Pass Model & Server-Side Verification RPCs)
+
+**What changed:**
+- Updated `supabase/migrations/202612290001_initial_schema.sql`:
+  - Added `expires_at TIMESTAMPTZ NOT NULL DEFAULT (now() + interval '24 hours')` and exact 24-hour check constraint (`expires_at > purchased_at AND extract(epoch FROM (expires_at - purchased_at)) = 86400`) on `series_purchases`.
+  - Replaced `UNIQUE (user_id, series_id)` with `UNIQUE (transaction_id)` (`ON DELETE RESTRICT`), added `'expired'` status, added partial active-access index `idx_series_purchases_active_access`, and added `idx_series_purchases_user_purchased`.
+  - Added `guard_series_purchase_integrity()` trigger enforcing verified payment transaction linkage, exact 24-hour expiry, immutable `purchased_at`, and non-reactivation of refunded/revoked rows.
+  - Added `stamp_payment_transaction_verified_at()` and `sync_series_purchase_refund()` triggers on `payment_transactions` so refunds/chargebacks automatically flip linked `series_purchases` rows to `'refunded'` with `revoked_at`.
+  - Added `CHECK (unlock_source <> 'rewarded_ad' OR (ad_verification_id IS NOT NULL AND length(btrim(ad_verification_id)) > 0))` on `episode_unlocks`.
+  - Hardened `episodes` public RLS policy to require the parent `series` to also be `'published'` and released, and added non-negative/ISO-currency checks on `payment_transactions` and `subscriptions`.
+  - Added four `SECURITY DEFINER` (`service_role` only, locked `search_path`) server RPCs: `has_active_series_purchase`, `grant_series_purchase_server`, `grant_rewarded_ad_unlock_server`, and `check_episode_entitlement_server`.
+- Updated `DATABASE_SCHEMA.md`, `SUPABASE_MIGRATION_AUDIT_REPORT.md`, and `supabase/scripts/validate_migration.py`.
+
+**Verification status:**
+- Verified SQL syntax heuristics, table/FK ordering, constraints, triggers, RLS isolation, and server-only RPC grants via `python supabase/scripts/validate_migration.py`. Not executed against a live PostgreSQL / Supabase database (no local `supabase`/`psql`/`docker` binary installed).
