@@ -92,3 +92,17 @@
 - `flutter test`: **19 / 19 tests passed** (`catalog_repository_test.dart`, `entitlement_evaluator_test.dart`, `widget_test.dart`, `responsive_layouts_test.dart`).
 - `flutter build web --no-tree-shake-icons`: `√ Built build\web` (`main.dart.js` = `3,037,018` bytes; visually verified in Chrome).
 - `flutter build apk --debug`: `√ Built build\app\outputs\flutter-apk\app-debug.apk` (`163,606,292` bytes).
+
+## Entry 004 — Supabase Migration Security & Correctness Audit
+**Date:** 2026-12-29  
+
+### What Was Done
+1. Audited [supabase/migrations/202612290001_initial_schema.sql](file:///c:/Users/kotha/OneDrive/Desktop/ReelGatha/supabase/migrations/202612290001_initial_schema.sql) across all 15 tables, constraints, indexes, triggers, `SECURITY DEFINER` functions, and RLS policies (zero live SQL executed, zero Flutter files modified).
+2. Fixed 8 security & correctness issues (`SQL-01` through `SQL-08`) documented in [SUPABASE_MIGRATION_AUDIT_REPORT.md](file:///c:/Users/kotha/OneDrive/Desktop/ReelGatha/SUPABASE_MIGRATION_AUDIT_REPORT.md):
+   - Locked `is_active_admin(uuid)` strictly to `service_role` and removed user-supplied parameter from `get_remaining_ad_unlocks_ist()` (enforcing `auth.uid()` only).
+   - Hardened `profiles` against self-modifying `is_active`, `id`, `created_at`, or `country_code` via column-level `GRANT UPDATE`, `guard_profile_privileged_fields()` trigger, and RLS `is_active = true` checks.
+   - Added automatic `on_auth_user_created` -> `public.handle_new_user()` profile provisioning trigger on `auth.users`.
+   - Restricted `notifications` updates strictly to `is_read` (column privilege + `guard_notification_update()` trigger) and `support_tickets` inserts strictly to `status = 'open' and admin_reply is null`.
+   - Hid `episodes.video_asset_id`, `payment_transactions.raw_verification_payload`, and `payment_transactions.provider_purchase_token_hash` from `anon`/`authenticated` `SELECT` grants.
+   - Added composite `(episode_id, series_id)` foreign keys on `user_watch_history` and `episode_unlocks`, `trg_admin_users_updated_at`, date/count `CHECK` constraints, and additional query indexes.
+3. Validated SQL structure, balanced parentheses/dollar-quotes, topological FK ordering, RLS/REVOKE coverage across all 15 tables, and 3 `SECURITY DEFINER` functions via local Python static analyzer.
