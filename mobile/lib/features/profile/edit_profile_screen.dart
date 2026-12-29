@@ -88,15 +88,31 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Center(
-                      child: CircleAvatar(
-                        radius: 40,
-                        backgroundColor: activeAccent.withValues(alpha: 0.18),
-                        child: Text(
-                          previewInitial,
-                          style: TextStyle(
-                            fontSize: 30,
-                            fontWeight: FontWeight.w800,
-                            color: activeAccent,
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: activeAccent.withValues(alpha: 0.7),
+                            width: 1.5,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: activeAccent.withValues(alpha: 0.18),
+                              blurRadius: 18,
+                            ),
+                          ],
+                        ),
+                        child: CircleAvatar(
+                          radius: 40,
+                          backgroundColor: activeAccent.withValues(alpha: 0.18),
+                          child: Text(
+                            previewInitial,
+                            style: TextStyle(
+                              fontSize: 30,
+                              fontWeight: FontWeight.w800,
+                              color: activeAccent,
+                            ),
                           ),
                         ),
                       ),

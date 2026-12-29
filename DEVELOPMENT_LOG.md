@@ -191,3 +191,24 @@
 - **Next.js Admin Console (`admin/`):** Built Obsidian & Gold App Router Studio Console wired to live backend (`OverviewTab`, `DramasTab` with live upload progress & video preview modal, `UsersTab`, `MonetizationTab`, `OperationsTab`). Verified `tsc --noEmit` & production `next build` succeed cleanly.
 - **Flutter App Connected End-to-End (`mobile/`):** Added `BackendApiClient`, `LiveReelGathaAppState`, `BackendCatalogRepository`, `BackendVideoStreamRepository`, `WalletRewardsScreen`, `RazorpayCheckoutSheet`, `VideoPlayerController` integration in `VideoPlayerScreen`, cast/seasons credits in `SeriesDetailsScreen`, live inline Auth error banners, Referral Code field in `RegisterScreen`, and `backend_integration_test.dart`.
 - **Deployment & Docs:** Added `README.md`, `DEPLOYMENT.md`, `API_DOCUMENTATION.md`, `VIDEO_HOSTING_AND_LIMITS.md`, `render.yaml`, `.env.example`, updated `.gitignore`.
+
+
+---
+
+## Entry 011 — Production Hardening, Cloudflare R2 S3 Adapter, Razorpay Reconciliation, Android APK Build, UI/UX Polish & Live E2E Verification
+- **Backend (`backend/`)**:
+  - Implemented real S3-compatible **Cloudflare R2 Storage Adapter** (`backend/src/services/r2StorageAdapter.ts`) with `@aws-sdk/client-s3` & `@aws-sdk/s3-request-presigner`, configuration validation (`validateR2Config`), buffered upload, HTTP `206` byte-range streaming (`getObjectStream`), presigned URLs, object cleanup on drama/episode deletion, and fixed `loadConfig({ cloudflareR2 })` override handling in `env.ts`.
+  - Added **Razorpay reconciliation & dispute handling**: `POST /api/v1/payments/razorpay/reconcile/:transactionId`, `POST /api/v1/admin/transactions/:txId/reconcile`, `payment.dispute.created` webhook immediate revocation, and `assertRazorpayLiveSecurity()` live-mode fail-closed checks.
+  - Added `backend/tests/r2_razorpay_reconcile.test.ts` (3 tests verifying R2 CRUD + HTTP 206 streaming via mocked S3 client, R2 config guard, Razorpay test-mode remote order/reconcile recovery, and dispute chargeback revocation).
+- **Database Verification (`supabase/`)**:
+  - Audited migration ordering (`0001` -> `0002` -> `0003`), provider-constraint replacement ordering, and 22-table SQLite/PostgreSQL schema parity; expanded `supabase/scripts/validate_migration.py` to 246 static checks.
+- **Admin Studio (`admin/`)**:
+  - Added Drama editing modal, Season creation & episode season-filter pills, episode `releaseDate` scheduling, target season dropdown when creating episodes, and a `Reconcile` action for `pending` Razorpay orders in `MonetizationUsersTab`.
+- **Flutter UI/UX Redesign (`mobile/`)**:
+  - Applied an Obsidian (`#09090B`) + Champagne Gold (`#EBD089`/`#F5C451`) cinema design system (`cinema_ui.dart`, `app_colors.dart`, `app_theme.dart`, `drama_poster_art.dart`) across Home, Featured Banner Carousel, Trending Poster Rail (fixing rank badge top-left placement after visual QA), Continue Watching Rail, Categories, Vertical Reels Feed, Series Details (`Cast & Credits` cards + Seasons card), Episode List, Unlock Options Sheet, Search, Watch History, Notifications, Onboarding, Auth Recovery, Edit Profile, Razorpay Checkout Sheet, Membership, Wallet & Rewards (10-slot IST daily ad quota meter), and Payment Status — while preserving Guest Mode, monetization rules, and existing test accessibility.
+- **Android Debug APK Build Fix (`mobile/scripts/build_android_apk.ps1`)**:
+  - Isolated OneDrive `ReparsePoint` (`0x9000201a`) blocker (`launch_background.xml: not a regular file`) and Windows MAX_PATH deletion error; built and verified `mobile/build/app/outputs/flutter-apk/app-debug.apk` in `%LOCALAPPDATA%\rg_apk`.
+- **Live End-to-End Browser Verification**:
+  - Started local live backend (`:4000`), Admin Studio (`:3000`), and Flutter Web (`:8080`).
+  - Verified full **Admin Journey** (`admin@reelgatha.local`): login -> create drama `Nizam Velvet Vault` -> upload PNG poster -> create Season 2 -> create Ep 1 (`free`) & Ep 2 (`standard`) -> upload `sample_episode.mp4` -> publish -> HTTP 206 signed stream preview.
+  - Verified full **User Journey** in redesigned Flutter Web UI: Splash -> Onboarding -> `Watch as Guest` -> Home catalog including live `Nizam Velvet Vault` -> Series Details -> Ep 1 video player (`206`) & locked gate prompt -> Register viewer account -> Daily IST check-in (`+15 Coins`) -> Razorpay Sandbox ₹699 Membership checkout (`ACTIVE`).

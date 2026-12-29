@@ -15,6 +15,7 @@ import {
   createPaymentOrder,
   generateSandboxPaymentSignature,
   processRazorpayWebhook,
+  reconcileRazorpayOrder,
   verifyAndGrantRazorpayPayment,
 } from '../services/razorpayService.js';
 import { istDateKey, newId, nowIso } from '../utils/crypto.js';
@@ -299,6 +300,20 @@ export function createMonetizationRouter(
       });
 
       res.json(verified);
+    }),
+  );
+
+  router.post(
+    '/payments/razorpay/reconcile/:transactionId',
+    requireAuth,
+    paymentLimiter,
+    asyncHandler(async (req, res) => {
+      const outcome = await reconcileRazorpayOrder(db, config, {
+        transactionId: String(req.params.transactionId),
+        requesterUserId: req.authUser!.id,
+        isAdmin: Boolean(req.authUser!.adminRole),
+      });
+      res.json(outcome);
     }),
   );
 

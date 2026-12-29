@@ -116,10 +116,20 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                             child: Container(
                               padding: const EdgeInsets.all(14),
                               decoration: BoxDecoration(
+                                gradient: item.isRead
+                                    ? null
+                                    : LinearGradient(
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
+                                        colors: [
+                                          AppColors.goldSurface,
+                                          AppColors.charcoalCard,
+                                        ],
+                                      ),
                                 color: item.isRead
                                     ? AppColors.charcoalCard
-                                    : AppColors.goldSurface,
-                                borderRadius: BorderRadius.circular(14),
+                                    : null,
+                                borderRadius: BorderRadius.circular(16),
                                 border: Border.all(
                                   color: item.isRead
                                       ? AppColors.borderSubtle
@@ -129,11 +139,19 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                               child: Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 3),
+                                  Container(
+                                    width: 36,
+                                    height: 36,
+                                    decoration: BoxDecoration(
+                                      color: item.isRead
+                                          ? AppColors.charcoalElevated
+                                          : AppColors.obsidian
+                                              .withValues(alpha: 0.55),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
                                     child: Icon(
                                       _iconForType(item.type, item.isRead),
-                                      size: 20,
+                                      size: 18,
                                       color: item.isRead
                                           ? AppColors.textMuted
                                           : AppColors.goldBright,

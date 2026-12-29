@@ -127,15 +127,24 @@ class WatchHistoryScreen extends StatelessWidget {
                       child: Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: AppColors.charcoalCard,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: AppColors.borderSubtle),
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              AppColors.charcoalElevated,
+                              AppColors.charcoalCard,
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: AppColors.goldBright.withValues(alpha: 0.2),
+                          ),
                         ),
                         child: Row(
                           children: [
                             SizedBox(
-                              width: 70,
-                              height: 98,
+                              width: 72,
+                              height: 102,
                               child: DramaPosterArtwork(
                                 title: title,
                                 genre: series.genreName,
@@ -143,6 +152,7 @@ class WatchHistoryScreen extends StatelessWidget {
                                 primaryColor: series.primaryColor,
                                 accentColor: series.accentColor,
                                 motifSeed: series.motifSeed,
+                                imageUrl: series.posterUrl,
                                 showTitleOverlay: false,
                               ),
                             ),

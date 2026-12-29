@@ -6,7 +6,10 @@ import type { DatabaseClient } from '../db/database.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/errorHandler.js';
 import { evaluateEpisodeAccess } from '../services/entitlementService.js';
-import { resolveSafeObjectPath } from '../services/storageService.js';
+import {
+  getR2Adapter,
+  resolveSafeObjectPath,
+} from '../services/storageService.js';
 import { signStreamToken, verifyStreamToken } from '../utils/crypto.js';
 
 function escapeXml(input: string): string {
@@ -116,7 +119,7 @@ export function createStreamsRouter(db: DatabaseClient, config: AppConfig): Rout
   // Public artwork files ONLY (posters, banners, thumbnails). Videos require signed playback token!
   router.get(
     '/media/files/:category/:filename',
-    asyncHandler((req, res) => {
+    asyncHandler(async (req, res) => {
       const category = String(req.params.category);
       const filename = String(req.params.filename);
       if (!['posters', 'banners', 'thumbnails'].includes(category)) {
@@ -127,6 +130,17 @@ export function createStreamsRouter(db: DatabaseClient, config: AppConfig): Rout
         );
       }
       const objectKey = `${category}/${path.basename(filename)}`;
+      if (config.storageMode === 'cloudflare_r2') {
+        const r2 = getR2Adapter(config);
+        const obj = await r2.getObjectStream({ key: objectKey });
+        res.setHeader('Content-Type', obj.contentType);
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        if (obj.contentLength !== undefined) {
+          res.setHeader('Content-Length', String(obj.contentLength));
+        }
+        obj.stream.pipe(res);
+        return;
+      }
       const fullPath = resolveSafeObjectPath(config.uploadDir, objectKey);
       if (!fs.existsSync(fullPath)) {
         throw new AppError(404, 'MEDIA_NOT_FOUND', 'Requested artwork file was not found.');
@@ -245,7 +259,7 @@ export function createStreamsRouter(db: DatabaseClient, config: AppConfig): Rout
   // HTTP 206 Partial Content Byte-Range Video Streaming protected by HMAC token
   router.get(
     '/streams/play/:episodeId',
-    asyncHandler((req, res) => {
+    asyncHandler(async (req, res) => {
       const token = String(req.query.token || '');
       const claims = verifyStreamToken(token, config.streamSigningSecret);
       if (!claims || claims.episodeId !== req.params.episodeId) {
@@ -262,6 +276,32 @@ export function createStreamsRouter(db: DatabaseClient, config: AppConfig): Rout
 
       if (!asset) {
         throw new AppError(404, 'VIDEO_ASSET_NOT_FOUND', 'Video asset does not exist.');
+      }
+
+      if (asset.storage_provider === 'cloudflare_r2') {
+        const r2 = getR2Adapter(config);
+        if (req.query.presign === '1') {
+          const signedUrl = await r2.getSignedReadUrl(asset.object_key, 300);
+          res.redirect(302, signedUrl);
+          return;
+        }
+        const rangeHeader = req.headers.range;
+        const r2Obj = await r2.getObjectStream({
+          key: asset.object_key,
+          rangeHeader,
+        });
+        res.status(r2Obj.statusCode);
+        res.setHeader('Accept-Ranges', 'bytes');
+        res.setHeader('Content-Type', asset.mime_type || r2Obj.contentType || 'video/mp4');
+        res.setHeader('Cache-Control', 'private, max-age=300');
+        if (r2Obj.contentRange) {
+          res.setHeader('Content-Range', r2Obj.contentRange);
+        }
+        if (r2Obj.contentLength !== undefined) {
+          res.setHeader('Content-Length', String(r2Obj.contentLength));
+        }
+        r2Obj.stream.pipe(res);
+        return;
       }
 
       if (asset.storage_provider === 'local_fs') {

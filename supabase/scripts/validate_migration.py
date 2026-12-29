@@ -444,6 +444,42 @@ def validate() -> int:
 
         checks.append(("service_role_key" not in raw_sql_3.lower() and "sk_live" not in raw_sql_3.lower(), "Potential secret key string found in migration 0003"))
 
+        # Verify SQLite backend schema parity with migrations 0001-0003 core tables
+        sqlite_schema_path = ROOT / "backend" / "src" / "db" / "schema.ts"
+        if sqlite_schema_path.exists():
+            sqlite_sql = sqlite_schema_path.read_text(encoding="utf-8").lower()
+            for shared_tbl in (
+                "profiles",
+                "admin_users",
+                "genres",
+                "series",
+                "seasons",
+                "video_assets",
+                "episodes",
+                "user_watch_history",
+                "user_watchlist",
+                "membership_plans",
+                "payment_transactions",
+                "series_purchases",
+                "episode_unlocks",
+                "daily_ad_limits",
+                "subscriptions",
+                "wallets",
+                "wallet_transactions",
+                "reward_claims",
+                "user_referral_codes",
+                "referrals",
+                "notifications",
+                "support_tickets",
+            ):
+                checks.append((f"create table if not exists {shared_tbl}" in sqlite_sql, f"Backend SQLite schema missing parity table {shared_tbl}"))
+
+        # Verify Migration 0003 replaces provider constraint before inserting razorpay rows
+        idx_drop = low_3.find("drop constraint")
+        idx_add_pt = low_3.find("add constraint chk_payment_transactions_provider")
+        idx_add_sub = low_3.find("add constraint chk_subscriptions_provider")
+        checks.append((0 <= idx_drop < idx_add_pt and 0 <= idx_drop < idx_add_sub, "Migration 0003 must drop legacy provider checks before adding Razorpay constraints"))
+
     # Verify no hardcoded secret-looking tokens
     checks.append(("service_role_key" not in raw_sql.lower() and "sk_live" not in raw_sql.lower(), "Potential secret key string found in migration"))
 

@@ -1,7 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/theme/app_colors.dart';
+import 'package:reelgatha/core/constants/app_constants.dart';
 import 'package:reelgatha/core/network/live_app_state.dart';
+import 'package:reelgatha/core/widgets/cinema_ui.dart';
 import 'package:reelgatha/core/widgets/guest_auth_prompt.dart';
 import 'package:reelgatha/core/widgets/responsive_center.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
@@ -124,47 +126,98 @@ class _WalletRewardsScreenState extends State<WalletRewardsScreen> {
                   ),
                 ] else ...[
                   Container(
-                    padding: const EdgeInsets.all(20),
+                    padding: const EdgeInsets.all(22),
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [AppColors.goldSurface, AppColors.charcoalCard],
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          AppColors.goldSurface.withValues(alpha: 0.9),
+                          AppColors.charcoalCard,
+                        ],
                       ),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppColors.goldBorder),
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(
+                        color: AppColors.goldBright.withValues(alpha: 0.6),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.goldBright.withValues(alpha: 0.1),
+                          blurRadius: 24,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'REELGATHA COINS BALANCE',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 1.2,
-                            color: AppColors.goldBright,
-                          ),
+                        const Row(
+                          children: [
+                            CinemaStatusBadge(
+                              label: 'REELGATHA COINS BALANCE',
+                              filled: true,
+                            ),
+                            Spacer(),
+                            Icon(
+                              Icons.stars_rounded,
+                              color: AppColors.goldBright,
+                              size: 22,
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 12),
                         Text(
                           '${wallet?.balanceCoins ?? 0} Coins',
-                          style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                          ),
+                          style: Theme.of(context)
+                              .textTheme
+                              .headlineMedium
+                              ?.copyWith(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                              ),
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'Unlock any locked episode for ${wallet?.coinUnlockCost ?? 30} coins • Ad quota today: ${widget.appState.remainingAdUnlocksToday}/10 remaining',
+                          'Unlock any locked episode for ${wallet?.coinUnlockCost ?? 30} coins • Ad quota today: ${widget.appState.remainingAdUnlocksToday}/${AppConstants.maxRewardedAdsPerDay} remaining',
                           style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: List<Widget>.generate(
+                            AppConstants.maxRewardedAdsPerDay,
+                            (idx) {
+                              final remaining =
+                                  widget.appState.remainingAdUnlocksToday;
+                              final isAvailable = idx < remaining;
+                              return Expanded(
+                                child: Container(
+                                  height: 5,
+                                  margin: EdgeInsets.only(
+                                    right: idx ==
+                                            AppConstants.maxRewardedAdsPerDay - 1
+                                        ? 0
+                                        : 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isAvailable
+                                        ? AppColors.goldBright
+                                        : AppColors.charcoalElevated,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
                         ),
                         const SizedBox(height: 14),
                         if (liveState != null)
                           SizedBox(
                             width: double.infinity,
                             child: ElevatedButton.icon(
-                              onPressed: (_busy || (wallet?.checkedInToday ?? false))
-                                  ? null
-                                  : () => _claimCheckin(liveState),
+                              onPressed:
+                                  (_busy || (wallet?.checkedInToday ?? false))
+                                      ? null
+                                      : () => _claimCheckin(liveState),
                               icon: const Icon(Icons.bolt_rounded),
                               label: Text(
                                 (wallet?.checkedInToday ?? false)

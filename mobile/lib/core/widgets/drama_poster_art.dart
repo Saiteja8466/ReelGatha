@@ -215,66 +215,84 @@ class _CinematicBackdropPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
 
-    // Base rich gradient
+    // Deep luxury theater gradient base
     final bgPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [primaryColor, AppColors.obsidian],
+        colors: [
+          Color.lerp(primaryColor, AppColors.obsidian, 0.25) ?? primaryColor,
+          AppColors.obsidian,
+          Color.lerp(AppColors.goldSurface, primaryColor, 0.45) ?? AppColors.obsidian,
+        ],
       ).createShader(rect);
     canvas.drawRect(rect, bgPaint);
 
-    // Dramatic radial spotlight
+    // Primary filmic rim light + secondary warm champagne flare
     final spotCenter = Offset(
-      size.width * (0.28 + (seed % 5) * 0.11),
-      size.height * (0.24 + (seed % 3) * 0.12),
+      size.width * (0.24 + (seed % 5) * 0.12),
+      size.height * (0.22 + (seed % 3) * 0.1),
     );
     final spotlightPaint = Paint()
       ..shader = RadialGradient(
         colors: [
-          accentColor.withValues(alpha: 0.48),
-          accentColor.withValues(alpha: 0.08),
+          accentColor.withValues(alpha: 0.56),
+          accentColor.withValues(alpha: 0.14),
           Colors.transparent,
         ],
       ).createShader(
-        Rect.fromCircle(center: spotCenter, radius: size.longestSide * 0.65),
+        Rect.fromCircle(center: spotCenter, radius: size.longestSide * 0.62),
       );
     canvas.drawRect(rect, spotlightPaint);
 
-    // Subtle geometric cinema arcs
+    final warmHalo = Paint()
+      ..shader = RadialGradient(
+        colors: [
+          AppColors.champagne.withValues(alpha: 0.22),
+          Colors.transparent,
+        ],
+      ).createShader(
+        Rect.fromCircle(
+          center: Offset(size.width * 0.82, size.height * 0.72),
+          radius: size.longestSide * 0.48,
+        ),
+      );
+    canvas.drawRect(rect, warmHalo);
+
+    // Crisp minimalist cinema lens rings
     final arcPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2
-      ..color = AppColors.goldBright.withValues(alpha: 0.18);
+      ..strokeWidth = 1.0
+      ..color = AppColors.champagne.withValues(alpha: 0.2);
 
     for (int i = 1; i <= 3; i++) {
       canvas.drawCircle(
-        Offset(size.width * 0.85, size.height * 0.25),
-        size.shortestSide * (0.22 * i + (seed % 2) * 0.08),
+        Offset(size.width * 0.84, size.height * 0.24),
+        size.shortestSide * (0.2 * i + (seed % 2) * 0.06),
         arcPaint,
       );
     }
 
-    // Diagonal light beam
+    // Soft cinema anamorphic diagonal beam
     final beamPaint = Paint()
-      ..color = accentColor.withValues(alpha: 0.08);
-    final angleOffset = (seed % 4) * 18.0;
+      ..color = AppColors.champagne.withValues(alpha: 0.06);
+    final angleOffset = (seed % 4) * 16.0;
     final beamPath = Path()
-      ..moveTo(size.width * 0.15 + angleOffset, 0)
-      ..lineTo(size.width * 0.55 + angleOffset, 0)
-      ..lineTo(size.width * 0.95, size.height)
-      ..lineTo(size.width * 0.45, size.height)
+      ..moveTo(size.width * 0.12 + angleOffset, 0)
+      ..lineTo(size.width * 0.48 + angleOffset, 0)
+      ..lineTo(size.width * 0.96, size.height)
+      ..lineTo(size.width * 0.44, size.height)
       ..close();
     canvas.drawPath(beamPath, beamPaint);
 
-    // Minimalist golden horizon line
-    final horizonY = size.height * (0.58 + math.sin(seed.toDouble()) * 0.06);
+    // Subtle letterbox champagne framing line
+    final horizonY = size.height * (0.58 + math.sin(seed.toDouble()) * 0.05);
     canvas.drawLine(
       Offset(0, horizonY),
       Offset(size.width, horizonY),
       Paint()
-        ..strokeWidth = 0.8
-        ..color = AppColors.gold.withValues(alpha: 0.22),
+        ..strokeWidth = 0.75
+        ..color = AppColors.champagne.withValues(alpha: 0.24),
     );
   }
 

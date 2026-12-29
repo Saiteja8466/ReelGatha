@@ -23,12 +23,12 @@ class SeriesPosterRail extends StatelessWidget {
     if (seriesList.isEmpty) return const SizedBox.shrink();
 
     return SizedBox(
-      height: 236,
+      height: 242,
       child: ListView.separated(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         scrollDirection: Axis.horizontal,
         itemCount: seriesList.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 12),
+        separatorBuilder: (_, _) => const SizedBox(width: 14),
         itemBuilder: (context, index) {
           final series = seriesList[index];
           final title = series.localizedTitle(languageCode);
@@ -36,7 +36,7 @@ class SeriesPosterRail extends StatelessWidget {
           return GestureDetector(
             onTap: () => onSeriesTap(series),
             child: SizedBox(
-              width: 138,
+              width: 142,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -45,8 +45,18 @@ class SeriesPosterRail extends StatelessWidget {
                       children: [
                         Container(
                           decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: AppColors.borderSubtle),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: AppColors.borderSubtle,
+                              width: 1,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.4),
+                                blurRadius: 10,
+                                offset: const Offset(0, 6),
+                              ),
+                            ],
                           ),
                           child: DramaPosterArtwork(
                             title: title,
@@ -56,31 +66,39 @@ class SeriesPosterRail extends StatelessWidget {
                             accentColor: series.accentColor,
                             motifSeed: series.motifSeed,
                             imageUrl: series.posterUrl,
+                            borderRadius: 15,
                             episodeBadge: '${series.totalEpisodes} EPS',
                           ),
                         ),
                         if (showRankBadges)
                           Positioned(
-                            bottom: 8,
-                            right: 8,
+                            top: 38,
+                            left: 10,
                             child: Container(
-                              width: 28,
-                              height: 28,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
-                                color: AppColors.goldBright,
+                                gradient: const LinearGradient(
+                                  colors: [
+                                    AppColors.champagne,
+                                    AppColors.goldBright,
+                                  ],
+                                ),
                                 borderRadius: BorderRadius.circular(8),
                                 boxShadow: const [
                                   BoxShadow(
-                                    color: Colors.black54,
-                                    blurRadius: 6,
+                                    color: Colors.black87,
+                                    blurRadius: 8,
                                   ),
                                 ],
                               ),
                               child: Text(
                                 '#${index + 1}',
                                 style: const TextStyle(
-                                  fontSize: 12,
+                                  fontSize: 11.5,
                                   fontWeight: FontWeight.w900,
                                   color: AppColors.obsidian,
                                 ),

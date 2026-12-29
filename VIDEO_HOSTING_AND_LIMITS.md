@@ -24,3 +24,22 @@ There is **no unlimited free video hosting or CDN bandwidth** on public cloud pl
 
 - Direct public static access to `/api/v1/media/files/videos/*` is **explicitly blocked (`403 DIRECT_VIDEO_ACCESS_FORBIDDEN`)**.
 - Every video play request must pass `POST /api/v1/episodes/:episodeId/playback-session`, which evaluates server-side entitlement priority (`Free 1-6 -> Active Membership -> Active 24h Pass -> Wallet/Ad Unlock`) before minting a 10-minute HMAC-SHA256 stream token.
+
+
+---
+
+## Live Storage Adapters Implemented (December 2026)
+
+### Cloudflare R2 (`STORAGE_MODE=cloudflare_r2`)
+- Implemented in `backend/src/services/r2StorageAdapter.ts` using the official `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner` SDKs with R2 S3-compatible endpoint `https://<CLOUDFLARE_R2_ACCOUNT_ID>.r2.cloudflarestorage.com` and `region: 'auto'`.
+- **Configuration Validation:** `validateR2Config()` fails loudly when `CLOUDFLARE_R2_ACCOUNT_ID`, `CLOUDFLARE_R2_BUCKET`, `CLOUDFLARE_R2_ACCESS_KEY_ID`, or `CLOUDFLARE_R2_SECRET_ACCESS_KEY` is missing or empty.
+- **Upload, Streaming & Cleanup:**
+  - `uploadBuffer()` uploads posters, thumbnails, and MP4/WebM episode videos directly to R2.
+  - Protected playback route (`GET /api/v1/streams/play/:episodeId?token=...`) verifies HMAC playback tokens and streams R2 objects via `getObjectStream()` supporting HTTP `206 Partial Content` byte ranges (`Range: bytes=start-end`) without exposing raw bucket credentials.
+  - Public artwork (`GET /api/v1/media/files/...`) proxies safely when `CLOUDFLARE_R2_PUBLIC_URL` is unset, or redirects cleanly if configured.
+  - `getSignedReadUrl()` generates short-lived presigned GET URLs when needed.
+  - `deleteObject()` deletes associated R2 assets on episode or drama deletion (`DELETE /api/v1/admin/series/:id?confirm=true` / `DELETE /api/v1/admin/episodes/:id?confirm=true`).
+
+### Current Limitations & Remaining External Setup
+- Live R2 uploads and CDN delivery require the founder's free-tier Cloudflare R2 account (`10 GB/month`, zero egress fee) and configured `CLOUDFLARE_R2_*` credentials; local tests verify the S3 adapter against mocked S3 clients and `local_fs` streaming.
+- Transcoding uploaded `.mp4` assets into multi-bitrate HLS `.m3u8` requires `ffmpeg` on the backend host; without `ffmpeg`,ReelGatha serves protected HTTP `206` MP4 byte-range streams.

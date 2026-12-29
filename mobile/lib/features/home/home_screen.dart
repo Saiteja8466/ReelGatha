@@ -198,79 +198,131 @@ class HomeScreen extends StatelessWidget {
             titleSpacing: 16,
             title: const ReelGathaWordmark(markSize: 32),
             actions: [
-              IconButton(
-                tooltip: 'Search dramas',
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => SearchScreen(appState: appState),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.search_rounded),
-              ),
-              IconButton(
-                tooltip: 'Notifications',
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => NotificationsScreen(appState: appState),
-                    ),
-                  );
-                },
-                icon: Badge(
-                  isLabelVisible: unreadCount > 0,
-                  label: Text('$unreadCount'),
-                  backgroundColor: AppColors.goldBright,
-                  textColor: AppColors.obsidian,
-                  child: const Icon(Icons.notifications_outlined),
+              Container(
+                margin: const EdgeInsets.symmetric(vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppColors.charcoalCard.withValues(alpha: 0.85),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppColors.borderSubtle),
+                ),
+                child: IconButton(
+                  tooltip: 'Search dramas',
+                  constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
+                  padding: EdgeInsets.zero,
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => SearchScreen(appState: appState),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.search_rounded, size: 20),
                 ),
               ),
-              TextButton.icon(
-                onPressed: () => _showLanguagePicker(context),
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
+              const SizedBox(width: 6),
+              Container(
+                margin: const EdgeInsets.symmetric(vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppColors.charcoalCard.withValues(alpha: 0.85),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppColors.borderSubtle),
                 ),
-                icon: const Icon(
-                  Icons.translate_rounded,
-                  size: 16,
-                  color: AppColors.goldBright,
-                ),
-                label: Text(
-                  AppStrings.shortLanguageLabels[appState.languageCode] ?? 'EN',
-                  style: const TextStyle(
-                    color: AppColors.goldBright,
-                    fontWeight: FontWeight.w700,
+                child: IconButton(
+                  tooltip: 'Notifications',
+                  constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
+                  padding: EdgeInsets.zero,
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => NotificationsScreen(appState: appState),
+                      ),
+                    );
+                  },
+                  icon: Badge(
+                    isLabelVisible: unreadCount > 0,
+                    label: Text('$unreadCount'),
+                    backgroundColor: AppColors.goldBright,
+                    textColor: AppColors.obsidian,
+                    child: const Icon(Icons.notifications_outlined, size: 20),
                   ),
                 ),
               ),
-              const SizedBox(width: 4),
+              const SizedBox(width: 6),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 9),
+                child: OutlinedButton.icon(
+                  onPressed: () => _showLanguagePicker(context),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    backgroundColor:
+                        AppColors.charcoalCard.withValues(alpha: 0.85),
+                    side: const BorderSide(color: AppColors.borderSubtle),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    shape: const StadiumBorder(),
+                  ),
+                  icon: const Icon(
+                    Icons.translate_rounded,
+                    size: 14,
+                    color: AppColors.goldBright,
+                  ),
+                  label: Text(
+                    AppStrings.shortLanguageLabels[appState.languageCode] ??
+                        'EN',
+                    style: const TextStyle(
+                      color: AppColors.goldBright,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
             ],
           ),
           body: CustomScrollView(
             slivers: [
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
+                      horizontal: 14,
+                      vertical: 10,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.charcoalCard,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.borderSubtle),
+                      gradient: LinearGradient(
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                        colors: [
+                          appState.isGuest
+                              ? AppColors.goldSurface.withValues(alpha: 0.45)
+                              : AppColors.charcoalElevated,
+                          AppColors.charcoalCard,
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: appState.isGuest
+                            ? AppColors.goldBright.withValues(alpha: 0.35)
+                            : AppColors.borderSubtle,
+                      ),
                     ),
                     child: Row(
                       children: [
-                        const Icon(
-                          Icons.auto_awesome_rounded,
-                          size: 15,
-                          color: AppColors.goldBright,
+                        Container(
+                          width: 24,
+                          height: 24,
+                          decoration: BoxDecoration(
+                            color: AppColors.goldBright.withValues(alpha: 0.14),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.auto_awesome_rounded,
+                            size: 14,
+                            color: AppColors.goldBright,
+                          ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 10),
                         Expanded(
                           child: Text(
                             appState.isGuest
@@ -279,7 +331,8 @@ class HomeScreen extends StatelessWidget {
                             style: const TextStyle(
                               fontSize: 12,
                               color: AppColors.textSecondary,
-                              fontWeight: FontWeight.w500,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.2,
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -456,16 +509,29 @@ class _SectionHeader extends StatelessWidget {
         child: Row(
           children: [
             Container(
-              width: 3,
-              height: 18,
+              width: 3.5,
+              height: 20,
               decoration: BoxDecoration(
-                color: AppColors.goldBright,
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    AppColors.goldBright,
+                    AppColors.goldBright.withValues(alpha: 0.25),
+                  ],
+                ),
                 borderRadius: BorderRadius.circular(999),
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 10),
             Expanded(
-              child: Text(title, style: Theme.of(context).textTheme.titleLarge),
+              child: Text(
+                title,
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      letterSpacing: 0.2,
+                      fontWeight: FontWeight.w800,
+                    ),
+              ),
             ),
             ?trailing,
           ],

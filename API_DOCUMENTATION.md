@@ -74,3 +74,17 @@ All JSON endpoints live under `/api/v1`. Protected routes require header:
 - `GET/PATCH /api/v1/admin/users/:userId`
 - `GET /api/v1/admin/transactions`, `POST /api/v1/admin/transactions/:txId/refund` (`refunded`/`chargeback` immediately revokes entitlements!)
 - `GET /api/v1/admin/subscriptions`, `GET/PATCH /api/v1/admin/support-tickets/:ticketId`, `GET /api/v1/admin/rewards-analytics`
+
+
+---
+
+## Payment Reconciliation & Dispute Endpoints (Added Dec 2026)
+
+| Endpoint | Method | Auth | Purpose |
+| --- | --- | --- | --- |
+| `/api/v1/payments/razorpay/reconcile/:transactionId` | `POST` | User Bearer | Queries Razorpay Orders/Payments API (`razorpay_test`/`razorpay_live`) or sandbox record to safely recover missed client callbacks after checkout and grant entitlements idempotently. |
+| `/api/v1/admin/transactions/:txId/reconcile` | `POST` | Admin Bearer | Allows Finance/Admin operators in Admin Studio to reconcile a `pending` Razorpay order against Razorpay's server API without trusting client input. |
+| `/api/v1/webhooks/razorpay` | `POST` | `x-razorpay-signature` HMAC | Now also handles `payment.dispute.created` (alongside `payment.captured`, `payment.failed`, `refund.processed`, `subscription.activated`, `subscription.charged`, `subscription.cancelled`), revoking disputed series passes or memberships immediately. |
+
+### Production Guard
+- `RAZORPAY_MODE=razorpay_live` rejects `rzp_test_*` keys at startup (`assertRazorpayLiveSecurity`) and fails closed on webhook verification unless explicit production secrets are set.

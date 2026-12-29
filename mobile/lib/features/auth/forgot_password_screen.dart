@@ -48,12 +48,25 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Container(
-                      width: 64,
-                      height: 64,
+                      width: 68,
+                      height: 68,
                       decoration: BoxDecoration(
-                        color: AppColors.goldSurface,
+                        gradient: RadialGradient(
+                          colors: [
+                            AppColors.goldBright.withValues(alpha: 0.25),
+                            AppColors.goldSurface,
+                          ],
+                        ),
                         shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.goldBorder),
+                        border: Border.all(
+                          color: AppColors.goldBright.withValues(alpha: 0.55),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.goldBright.withValues(alpha: 0.14),
+                            blurRadius: 20,
+                          ),
+                        ],
                       ),
                       child: const Icon(
                         Icons.lock_reset_rounded,

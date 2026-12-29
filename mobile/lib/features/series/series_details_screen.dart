@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/theme/app_colors.dart';
 import 'package:reelgatha/core/constants/app_strings.dart';
 import 'package:reelgatha/core/network/live_app_state.dart';
+import 'package:reelgatha/core/widgets/cinema_ui.dart';
 import 'package:reelgatha/core/widgets/cinematic_error_state.dart';
 import 'package:reelgatha/core/widgets/cinematic_loader.dart';
 import 'package:reelgatha/core/widgets/drama_poster_art.dart';
@@ -70,8 +71,8 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
 
   void _openAllEpisodes({int? highlightEpisodeNumber}) {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => EpisodeListScreen(
+      cinemaPageRoute<void>(
+        EpisodeListScreen(
           series: widget.series,
           appState: widget.appState,
           highlightEpisodeNumber: highlightEpisodeNumber,
@@ -96,8 +97,8 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
     }
 
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => VideoPlayerScreen(
+      cinemaPageRoute<void>(
+        VideoPlayerScreen(
           series: widget.series,
           initialEpisode: episode,
           appState: widget.appState,
@@ -204,6 +205,23 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
                         showTopBadges: false,
                         borderRadius: 0,
                       ),
+                      Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                AppColors.obsidian.withValues(alpha: 0.45),
+                                Colors.transparent,
+                                AppColors.obsidian.withValues(alpha: 0.85),
+                                AppColors.obsidian,
+                              ],
+                              stops: const [0.0, 0.28, 0.72, 1.0],
+                            ),
+                          ),
+                        ),
+                      ),
                       Positioned(
                         left: 16,
                         right: 16,
@@ -221,8 +239,15 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
                                   borderRadius: BorderRadius.circular(14),
                                   border: Border.all(
                                     color: AppColors.goldBorder,
-                                    width: 1.2,
+                                    width: 1.4,
                                   ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(alpha: 0.65),
+                                      blurRadius: 18,
+                                      offset: const Offset(0, 8),
+                                    ),
+                                  ],
                                 ),
                                 child: DramaPosterArtwork(
                                   title: title,
@@ -242,27 +267,9 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.goldSurface,
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(
-                                        color: AppColors.goldBorder,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      '${widget.series.genreName.toUpperCase()} • ${widget.series.totalEpisodes} EPISODES',
-                                      style: const TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w800,
-                                        color: AppColors.goldBright,
-                                        letterSpacing: 0.6,
-                                      ),
-                                    ),
+                                  CinemaStatusBadge(
+                                    label:
+                                        '${widget.series.genreName.toUpperCase()} • ${widget.series.totalEpisodes} EPISODES',
                                   ),
                                   const SizedBox(height: 8),
                                   Text(
@@ -441,60 +448,121 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
                             return const SizedBox.shrink();
                           }
                           return Padding(
-                            padding: const EdgeInsets.only(bottom: 18),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if (extras.seasons.isNotEmpty)
-                                  Wrap(
-                                    spacing: 8,
-                                    children: [
-                                      for (final season in extras.seasons)
-                                        Chip(
-                                          avatar: const Icon(
-                                            Icons.playlist_play_rounded,
-                                            size: 16,
-                                            color: AppColors.goldBright,
+                            padding: const EdgeInsets.only(bottom: 20),
+                            child: CinemaGlassSurface(
+                              padding: const EdgeInsets.all(14),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (extras.seasons.isNotEmpty) ...[
+                                    const Text(
+                                      'SEASONS',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.8,
+                                        color: AppColors.goldBright,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 6,
+                                      children: [
+                                        for (final season in extras.seasons)
+                                          CinemaStatusBadge(
+                                            label: season.title,
                                           ),
-                                          label: Text(season.title),
-                                        ),
-                                    ],
-                                  ),
-                                if (extras.castInfo.isNotEmpty) ...[
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    'Cast & Credits',
-                                    style: Theme.of(context).textTheme.titleMedium,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 6,
-                                    children: [
-                                      for (final c in extras.castInfo)
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 6,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: AppColors.charcoalCard,
-                                            borderRadius: BorderRadius.circular(10),
-                                            border: Border.all(
-                                              color: AppColors.borderSubtle,
+                                      ],
+                                    ),
+                                  ],
+                                  if (extras.castInfo.isNotEmpty) ...[
+                                    if (extras.seasons.isNotEmpty)
+                                      const SizedBox(height: 14),
+                                    Text(
+                                      'Cast & Credits',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium,
+                                    ),
+                                    const SizedBox(height: 10),
+                                    SizedBox(
+                                      height: 64,
+                                      child: ListView.separated(
+                                        scrollDirection: Axis.horizontal,
+                                        itemCount: extras.castInfo.length,
+                                        separatorBuilder: (_, _) =>
+                                            const SizedBox(width: 10),
+                                        itemBuilder: (context, index) {
+                                          final c = extras.castInfo[index];
+                                          final initial = c.name.trim().isNotEmpty
+                                              ? c.name.trim()[0].toUpperCase()
+                                              : 'R';
+                                          return Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                              vertical: 8,
                                             ),
-                                          ),
-                                          child: Text(
-                                            c.characterName.isNotEmpty
-                                                ? '${c.name} (${c.characterName})'
-                                                : '${c.name} • ${c.role}',
-                                            style: const TextStyle(fontSize: 12),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
+                                            decoration: BoxDecoration(
+                                              color: AppColors.obsidian
+                                                  .withValues(alpha: 0.55),
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                              border: Border.all(
+                                                color: AppColors.borderSubtle,
+                                              ),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                CircleAvatar(
+                                                  radius: 16,
+                                                  backgroundColor:
+                                                      AppColors.goldSurface,
+                                                  child: Text(
+                                                    initial,
+                                                    style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color:
+                                                          AppColors.goldBright,
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 10),
+                                                Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment.center,
+                                                  children: [
+                                                    Text(
+                                                      c.name,
+                                                      style: const TextStyle(
+                                                        fontSize: 12.5,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      c.characterName.isNotEmpty
+                                                          ? c.characterName
+                                                          : c.role,
+                                                      style: Theme.of(context)
+                                                          .textTheme
+                                                          .bodySmall,
+                                                    ),
+                                                  ],
+                                                ),
+                                              ],
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                  ],
                                 ],
-                              ],
+                              ),
                             ),
                           );
                         },
@@ -512,27 +580,12 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
                     const SizedBox(height: 24),
 
                     // Preview first 6 free episodes
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Free Episodes (1–${widget.series.freeEpisodesCount})',
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        TextButton(
-                          onPressed: _openAllEpisodes,
-                          child: Text(
-                            'All ${widget.series.totalEpisodes}',
-                            style: const TextStyle(
-                              color: AppColors.goldBright,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ],
+                    CinemaSectionHeader(
+                      padding: EdgeInsets.zero,
+                      title:
+                          'Free Episodes (1–${widget.series.freeEpisodesCount})',
+                      actionLabel: 'All ${widget.series.totalEpisodes}',
+                      onActionTap: _openAllEpisodes,
                     ),
                     const SizedBox(height: 8),
                     if (_isLoadingPreview)

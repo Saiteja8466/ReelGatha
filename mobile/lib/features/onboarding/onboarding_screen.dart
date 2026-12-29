@@ -134,15 +134,27 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           children: [
                             const SizedBox(height: 12),
                             Container(
-                              width: 100,
-                              height: 100,
+                              width: 108,
+                              height: 108,
                               decoration: BoxDecoration(
-                                color: AppColors.goldSurface,
+                                gradient: RadialGradient(
+                                  colors: [
+                                    AppColors.goldBright.withValues(alpha: 0.28),
+                                    AppColors.goldSurface,
+                                  ],
+                                ),
                                 shape: BoxShape.circle,
                                 border: Border.all(
-                                  color: AppColors.goldBorder,
-                                  width: 1.5,
+                                  color: AppColors.goldBright.withValues(alpha: 0.55),
+                                  width: 1.6,
                                 ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: AppColors.goldBright.withValues(alpha: 0.16),
+                                    blurRadius: 28,
+                                    spreadRadius: 2,
+                                  ),
+                                ],
                               ),
                               child: Icon(
                                 slide.icon,

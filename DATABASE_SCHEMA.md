@@ -290,3 +290,10 @@ Extends the PostgreSQL schema without altering `0001` or `0002` history:
   - `payment_transactions` & `subscriptions` widened to support `'razorpay'` alongside `'google_play'` / `'revenuecat'`, adding `razorpay_order_id`, `razorpay_payment_id`, `razorpay_signature_verified`, `plan_id`, `razorpay_subscription_id`.
   - `wallets`, `wallet_transactions` (immutable append ledger with `balance_after >= 0` & atomic `apply_wallet_transaction_server`), `reward_claims` (`UNIQUE(user_id, reward_type, reward_date_ist)`), `user_referral_codes`, `referrals` (`referrer_user_id <> referred_user_id`).
 - **Updated server RPCs (`SECURITY DEFINER`, `service_role` only):** `claim_daily_checkin_server`, `unlock_episode_with_coins_server`, `redeem_referral_code_server`, updated `handle_new_user`.
+
+
+---
+
+## Migration Ordering & SQLite/PostgreSQL Parity Note
+- Static validator `supabase/scripts/validate_migration.py` verifies `0001`, `0002`, and `0003` in order across 246 static SQL, RLS, trigger, provider-drop ordering, and SQLite (`backend/src/db/schema.ts`) parity assertions.
+- Note on coin unlock provenance: PostgreSQL `unlock_episode_with_coins_server` records `episode_unlocks.unlock_source = 'promo'` under its existing `CHECK` constraint, whereas the local SQLite engine records `'coin_wallet'`. Entitlement checks across both engines treat both sources cleanly as unlocked episodes.

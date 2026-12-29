@@ -111,15 +111,44 @@ class ContinueWatchingRail extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(999),
                                 child: LinearProgressIndicator(
                                   value: progress.fraction,
-                                  minHeight: 4,
+                                  minHeight: 5,
                                   backgroundColor: AppColors.charcoalElevated,
                                   color: AppColors.goldBright,
                                 ),
                               ),
                               const SizedBox(height: 6),
-                              Text(
-                                'Resume watching',
-                                style: Theme.of(context).textTheme.bodySmall,
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.play_circle_filled_rounded,
+                                    size: 14,
+                                    color: AppColors.goldBright,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Expanded(
+                                    child: Text(
+                                      'Resume watching',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(
+                                            color: AppColors.textSecondary,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '${(progress.fraction * 100).round()}%',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.goldBright,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),

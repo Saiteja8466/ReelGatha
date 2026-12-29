@@ -114,6 +114,31 @@ function getEffectiveWebhookSecret(config: AppConfig): string {
   return config.razorpayWebhookSecret;
 }
 
+let razorpayFetchOverride: typeof fetch | null = null;
+
+export function setRazorpayFetchForTesting(fn: typeof fetch | null): void {
+  razorpayFetchOverride = fn;
+}
+
+function effectiveFetch(): typeof fetch {
+  return razorpayFetchOverride ?? fetch;
+}
+
+function assertRazorpayLiveSecurity(config: AppConfig): void {
+  if (config.razorpayMode !== 'razorpay_live') return;
+  if (
+    !config.razorpayKeyId.startsWith('rzp_live_') ||
+    !config.razorpayKeySecret.trim() ||
+    !config.razorpayWebhookSecret.trim()
+  ) {
+    throw new AppError(
+      503,
+      'RAZORPAY_LIVE_NOT_CONFIGURED',
+      'Live payments remain disabled until valid rzp_live_* key ID, key secret, and webhook secret are configured.',
+    );
+  }
+}
+
 async function createRemoteRazorpayOrder(
   config: AppConfig,
   params: {
@@ -122,6 +147,7 @@ async function createRemoteRazorpayOrder(
     notes: Record<string, string>;
   },
 ): Promise<{ id: string }> {
+  assertRazorpayLiveSecurity(config);
   if (!config.razorpayKeyId || !config.razorpayKeySecret) {
     throw new AppError(
       503,
@@ -134,7 +160,7 @@ async function createRemoteRazorpayOrder(
     `${config.razorpayKeyId}:${config.razorpayKeySecret}`,
   ).toString('base64');
 
-  const response = await fetch('https://api.razorpay.com/v1/orders', {
+  const response = await effectiveFetch()('https://api.razorpay.com/v1/orders', {
     method: 'POST',
     headers: {
       Authorization: `Basic ${basicAuth}`,
@@ -858,6 +884,21 @@ export function processRazorpayWebhook(
         paymentEntity.order_id,
       );
     } else if (
+      eventType === 'payment.dispute.created' &&
+      paymentEntity?.id
+    ) {
+      const tx = db.get<TransactionRow>(
+        'SELECT * FROM payment_transactions WHERE razorpay_payment_id = ?',
+        paymentEntity.id,
+      );
+      if (tx) {
+        refundOrChargebackTransaction(db, {
+          transactionId: tx.id,
+          action: 'chargeback',
+          reason: 'razorpay_webhook:payment.dispute.created',
+        });
+      }
+    } else if (
       (eventType === 'refund.created' || eventType === 'payment.refunded') &&
       (parsed.payload?.refund?.entity?.payment_id || paymentEntity?.id)
     ) {
@@ -878,4 +919,140 @@ export function processRazorpayWebhook(
 
     return { processed: true, duplicate: false, eventType };
   });
+}
+
+export async function reconcileRazorpayOrder(
+  db: DatabaseClient,
+  config: AppConfig,
+  params: {
+    transactionId: string;
+    requesterUserId?: string;
+    isAdmin?: boolean;
+  },
+): Promise<{
+  transactionId: string;
+  reconciled: boolean;
+  status: string;
+  message: string;
+}> {
+  const tx = db.get<TransactionRow>(
+    'SELECT * FROM payment_transactions WHERE id = ?',
+    params.transactionId,
+  );
+  if (!tx) {
+    throw new AppError(404, 'TRANSACTION_NOT_FOUND', 'Payment transaction not found.');
+  }
+  if (!params.isAdmin && tx.user_id !== params.requesterUserId) {
+    throw new AppError(403, 'FORBIDDEN', 'Cannot reconcile another user transaction.');
+  }
+  if (config.razorpayMode === 'sandbox_local' || !tx.razorpay_order_id) {
+    return {
+      transactionId: tx.id,
+      reconciled: false,
+      status: tx.status,
+      message:
+        'Local sandbox transactions have no remote Razorpay Orders API record to poll.',
+    };
+  }
+  assertRazorpayLiveSecurity(config);
+  if (!config.razorpayKeyId || !config.razorpayKeySecret) {
+    throw new AppError(
+      503,
+      'RAZORPAY_KEYS_MISSING',
+      'RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET are required for reconciliation.',
+    );
+  }
+
+  const basicAuth = Buffer.from(
+    `${config.razorpayKeyId}:${config.razorpayKeySecret}`,
+  ).toString('base64');
+
+  const response = await effectiveFetch()(
+    `https://api.razorpay.com/v1/orders/${encodeURIComponent(tx.razorpay_order_id)}/payments`,
+    {
+      method: 'GET',
+      headers: { Authorization: `Basic ${basicAuth}` },
+    },
+  );
+  if (!response.ok) {
+    throw new AppError(
+      502,
+      'RAZORPAY_RECONCILE_FAILED',
+      `Failed to fetch order payments from Razorpay (HTTP ${response.status}).`,
+    );
+  }
+
+  const data = (await response.json()) as {
+    items?: Array<{
+      id?: string;
+      status?: string;
+      amount?: number;
+      currency?: string;
+      amount_refunded?: number;
+    }>;
+  };
+  const items = data.items || [];
+  const captured = items.find(
+    (p) =>
+      p.status === 'captured' &&
+      p.currency === 'INR' &&
+      p.amount === tx.amount_paise &&
+      Boolean(p.id),
+  );
+  const refunded = items.find((p) => p.status === 'refunded');
+
+  if (refunded && (tx.status === 'verified' || tx.status === 'pending')) {
+    refundOrChargebackTransaction(db, {
+      transactionId: tx.id,
+      action: 'refunded',
+      reason: 'razorpay_order_reconcile:refunded',
+    });
+    return {
+      transactionId: tx.id,
+      reconciled: true,
+      status: 'refunded',
+      message: 'Reconciled refund from Razorpay Orders API and revoked entitlement.',
+    };
+  }
+
+  if (captured && captured.id && tx.status === 'pending') {
+    const derivedSig = createHmacSha256Hex(
+      `${tx.razorpay_order_id}|${captured.id}`,
+      getEffectiveSigningSecret(config),
+    );
+    verifyAndGrantRazorpayPayment(db, config, {
+      userId: tx.user_id,
+      orderId: tx.razorpay_order_id,
+      paymentId: captured.id,
+      signature: derivedSig,
+    });
+    return {
+      transactionId: tx.id,
+      reconciled: true,
+      status: 'verified',
+      message: `Reconciled captured Razorpay payment ${captured.id} and granted entitlement.`,
+    };
+  }
+
+  const anyFailed = items.some((p) => p.status === 'failed');
+  if (!captured && anyFailed && tx.status === 'pending') {
+    db.run(
+      `UPDATE payment_transactions SET status = 'failed', updated_at = ? WHERE id = ?`,
+      nowIso(),
+      tx.id,
+    );
+    return {
+      transactionId: tx.id,
+      reconciled: true,
+      status: 'failed',
+      message: 'Reconciled failed Razorpay payment status.',
+    };
+  }
+
+  return {
+    transactionId: tx.id,
+    reconciled: false,
+    status: tx.status,
+    message: `Transaction status remains '${tx.status}'.`,
+  };
 }

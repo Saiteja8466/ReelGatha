@@ -189,6 +189,17 @@ void showUnlockOptionsSheet(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Center(
+                    child: Container(
+                      width: 38,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 14),
+                      decoration: BoxDecoration(
+                        color: AppColors.borderSubtle,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                  ),
                   Row(
                     children: [
                       const Icon(
@@ -479,16 +490,32 @@ class _OptionCard extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(14),
       child: Container(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(15),
         decoration: BoxDecoration(
-          color: AppColors.charcoalElevated,
-          borderRadius: BorderRadius.circular(14),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              AppColors.charcoalElevated,
+              AppColors.charcoalCard,
+            ],
+          ),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(color: AppColors.goldBorder),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, color: AppColors.goldBright, size: 22),
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: AppColors.goldSurface,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.goldBorder),
+              ),
+              child: Icon(icon, color: AppColors.goldBright, size: 20),
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -503,12 +530,23 @@ class _OptionCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 6),
-                      Text(
-                        badge,
-                        style: const TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.goldBright,
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.goldSurface,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: AppColors.goldBorder),
+                        ),
+                        child: Text(
+                          badge,
+                          style: const TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.goldBright,
+                          ),
                         ),
                       ),
                     ],

@@ -3,8 +3,24 @@ import path from 'node:path';
 import type { AppConfig } from '../config/env.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { newId } from '../utils/crypto.js';
+import { CloudflareR2StorageAdapter } from './r2StorageAdapter.js';
 
 export type MediaCategory = 'posters' | 'banners' | 'thumbnails' | 'videos';
+
+type R2AdapterFactory = (config: AppConfig) => CloudflareR2StorageAdapter;
+let r2AdapterFactory: R2AdapterFactory = (config) =>
+  new CloudflareR2StorageAdapter(config.cloudflareR2);
+
+export function setR2AdapterFactoryForTesting(
+  factory: R2AdapterFactory | null,
+): void {
+  r2AdapterFactory =
+    factory ?? ((config) => new CloudflareR2StorageAdapter(config.cloudflareR2));
+}
+
+export function getR2Adapter(config: AppConfig): CloudflareR2StorageAdapter {
+  return r2AdapterFactory(config);
+}
 
 const ALLOWED_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 const ALLOWED_VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.mov', '.m4v']);
@@ -79,24 +95,33 @@ export async function persistUploadedBuffer(
   const objectKey = `${params.category}/${fileName}`;
 
   if (config.storageMode === 'cloudflare_r2') {
-    if (
-      !config.cloudflareR2.accountId ||
-      !config.cloudflareR2.bucket ||
-      !config.cloudflareR2.accessKeyId ||
-      !config.cloudflareR2.secretAccessKey
-    ) {
-      throw new AppError(
-        503,
-        'CLOUDFLARE_R2_NOT_CONFIGURED',
-        'Cloudflare R2 credentials are not configured. Set CLOUDFLARE_R2_* env vars or switch STORAGE_MODE=local_fs.',
-      );
-    }
-    // Presigned/S3 upload adapter requires @aws-sdk/client-s3 when enabled
-    throw new AppError(
-      501,
-      'CLOUDFLARE_R2_ADAPTER_PENDING',
-      'Configure @aws-sdk/client-s3 or use STORAGE_MODE=local_fs for local storage.',
-    );
+    const r2 = getR2Adapter(config);
+    await r2.uploadBuffer({
+      key: objectKey,
+      body: params.file.buffer,
+      contentType: mimeType,
+      cacheControl:
+        params.kind === 'video'
+          ? 'private, max-age=300'
+          : 'public, max-age=86400',
+    });
+
+    const r2PublicBase = r2.configuredPublicUrl;
+    const artworkUrl =
+      params.kind !== 'video' && r2PublicBase
+        ? `${r2PublicBase}/${objectKey}`
+        : `/api/v1/media/files/${objectKey}`;
+
+    return {
+      storageProvider: 'cloudflare_r2',
+      objectKey,
+      publicUrl:
+        params.kind === 'video'
+          ? `/api/v1/media/files/${objectKey}`
+          : artworkUrl,
+      mimeType,
+      sizeBytes: params.file.size,
+    };
   }
 
   if (config.storageMode === 'supabase_storage') {
@@ -161,5 +186,40 @@ export function deleteLocalAssetIfExists(uploadDir: string, objectKey: string): 
     }
   } catch {
     // Ignore invalid/non-local object keys during cleanup
+  }
+}
+
+export async function deleteStoredAsset(
+  config: AppConfig,
+  storageProvider: string,
+  objectKey: string,
+): Promise<void> {
+  if (!objectKey) return;
+  if (storageProvider === 'local_fs') {
+    deleteLocalAssetIfExists(config.uploadDir, objectKey);
+    return;
+  }
+  if (storageProvider === 'cloudflare_r2') {
+    const r2 = getR2Adapter(config);
+    await r2.deleteObject(objectKey);
+    return;
+  }
+  if (
+    storageProvider === 'supabase_storage' &&
+    config.supabaseUrl &&
+    config.supabaseServiceRoleKey
+  ) {
+    try {
+      const endpoint = `${config.supabaseUrl.replace(/\/+$/, '')}/storage/v1/object/${objectKey.replace(/^\/+/, '')}`;
+      await fetch(endpoint, {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${config.supabaseServiceRoleKey}`,
+          apikey: config.supabaseServiceRoleKey,
+        },
+      });
+    } catch {
+      // Non-fatal cleanup error for remote Supabase bucket
+    }
   }
 }

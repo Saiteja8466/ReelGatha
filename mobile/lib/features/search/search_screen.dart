@@ -330,8 +330,8 @@ class _SearchScreenState extends State<SearchScreen> {
                               child: Row(
                                 children: [
                                   SizedBox(
-                                    width: 64,
-                                    height: 92,
+                                    width: 68,
+                                    height: 98,
                                     child: DramaPosterArtwork(
                                       title: title,
                                       genre: series.genreName,
@@ -339,24 +339,49 @@ class _SearchScreenState extends State<SearchScreen> {
                                       primaryColor: series.primaryColor,
                                       accentColor: series.accentColor,
                                       motifSeed: series.motifSeed,
+                                      imageUrl: series.posterUrl,
                                       showTitleOverlay: false,
                                     ),
                                   ),
-                                  const SizedBox(width: 12),
+                                  const SizedBox(width: 14),
                                   Expanded(
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        Text(
-                                          '${series.genreName.toUpperCase()} • ${series.languageCode.toUpperCase()} • ${series.totalEpisodes} EPS',
-                                          style: Theme.of(
-                                            context,
-                                          ).textTheme.labelMedium,
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                '${series.genreName.toUpperCase()} • ${series.languageCode.toUpperCase()} • ${series.totalEpisodes} EPS',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: Theme.of(
+                                                  context,
+                                                ).textTheme.labelMedium,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            const Icon(
+                                              Icons.star_rounded,
+                                              size: 14,
+                                              color: AppColors.goldBright,
+                                            ),
+                                            const SizedBox(width: 2),
+                                            Text(
+                                              '${series.rating}',
+                                              style: const TextStyle(
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ],
                                         ),
-                                        const SizedBox(height: 4),
+                                        const SizedBox(height: 5),
                                         Text(
                                           title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                           style: Theme.of(
                                             context,
                                           ).textTheme.titleMedium,
@@ -373,7 +398,11 @@ class _SearchScreenState extends State<SearchScreen> {
                                       ],
                                     ),
                                   ),
-                                  const Icon(Icons.chevron_right_rounded),
+                                  const SizedBox(width: 6),
+                                  const Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: AppColors.goldBright,
+                                  ),
                                 ],
                               ),
                             ),

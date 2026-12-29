@@ -35,9 +35,25 @@ export function DramasTab({
     episodes: any[];
   } | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showEditModal, setShowEditModal] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [confirmDeleteSeriesId, setConfirmDeleteSeriesId] = useState<string | null>(null);
+
+  // Edit Drama State
+  const [editTitle, setEditTitle] = useState('');
+  const [editDesc, setEditDesc] = useState('');
+  const [editFreeEps, setEditFreeEps] = useState(6);
+  const [editPriceInr, setEditPriceInr] = useState(2);
+  const [editFeatured, setEditFeatured] = useState(false);
+  const [editTrending, setEditTrending] = useState(false);
+
+  // Season State
+  const [newSeasonTitle, setNewSeasonTitle] = useState('');
+  const [newSeasonNum, setNewSeasonNum] = useState('2');
+  const [selectedSeasonId, setSelectedSeasonId] = useState<string>('all');
+  const [epTargetSeasonId, setEpTargetSeasonId] = useState<string>('');
+  const [epReleaseDate, setEpReleaseDate] = useState('');
 
   // Create Drama Form State
   const [title, setTitle] = useState('');
@@ -67,8 +83,58 @@ export function DramasTab({
       const res = await adminApi.getSeriesDetail(seriesId);
       setSelectedId(seriesId);
       setDetail(res);
+      setSelectedSeasonId('all');
+      setEpTargetSeasonId(res.seasons[0]?.id || '');
+      setNewSeasonNum(String((res.seasons?.length ?? 1) + 1));
     } catch (err: any) {
       onToast(err.message || 'Failed to load drama details', true);
+    }
+  }
+
+  function openEditModal(series: any) {
+    setEditTitle(series.title || '');
+    setEditDesc(series.description || '');
+    setEditFreeEps(Number(series.free_episode_count ?? 6));
+    setEditPriceInr(Number((series.series_price_paise ?? 200) / 100));
+    setEditFeatured(Boolean(series.is_featured));
+    setEditTrending(Boolean(series.is_trending));
+    setShowEditModal(true);
+  }
+
+  async function handleSaveDramaEdits(e: React.FormEvent) {
+    e.preventDefault();
+    if (!detail) return;
+    try {
+      await adminApi.updateSeries(detail.series.id, {
+        title: editTitle,
+        description: editDesc,
+        freeEpisodeCount: editFreeEps,
+        seriesPricePaise: Math.round(editPriceInr * 100),
+        isFeatured: editFeatured,
+        isTrending: editTrending,
+      });
+      setShowEditModal(false);
+      onToast('Drama metadata updated.');
+      await openDetail(detail.series.id);
+      await onRefresh();
+    } catch (err: any) {
+      onToast(err.message || 'Failed to update drama', true);
+    }
+  }
+
+  async function handleCreateSeason(e: React.FormEvent) {
+    e.preventDefault();
+    if (!detail) return;
+    try {
+      await adminApi.createSeason(detail.series.id, {
+        seasonNumber: Number(newSeasonNum || detail.seasons.length + 1),
+        title: newSeasonTitle.trim() || `Season ${newSeasonNum || detail.seasons.length + 1}`,
+      });
+      setNewSeasonTitle('');
+      onToast('Season added to series.');
+      await openDetail(detail.series.id);
+    } catch (err: any) {
+      onToast(err.message || 'Failed to create season', true);
     }
   }
 
@@ -179,7 +245,8 @@ export function DramasTab({
         durationSeconds: epDuration,
         accessRule: epAccessRule,
         publicationStatus: epPublishStatus,
-        seasonId: detail.seasons[0]?.id,
+        releaseDate: epReleaseDate || undefined,
+        seasonId: epTargetSeasonId || detail.seasons[0]?.id,
       });
       setEpTitle('');
       setEpDesc('');
@@ -303,7 +370,13 @@ export function DramasTab({
                   </span>
                   <h2 className="mt-2 text-2xl font-bold text-white">{series.title}</h2>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={() => openEditModal(series)}
+                    className="rounded-lg border border-zinc-700 bg-obsidian px-3 py-2 text-xs font-semibold text-zinc-200 hover:border-gold"
+                  >
+                    Edit Details
+                  </button>
                   <button
                     onClick={() => handleTogglePublish(series)}
                     className={`rounded-lg px-4 py-2 text-xs font-semibold ${
@@ -336,13 +409,69 @@ export function DramasTab({
           </div>
         </div>
 
+        {/* Seasons Manager */}
+        <div className="rounded-xl border border-zinc-800 bg-charcoal p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-sm font-semibold text-gold">
+              Seasons ({seasons.length})
+            </span>
+            <form onSubmit={handleCreateSeason} className="flex flex-wrap gap-2">
+              <input
+                type="number"
+                min={1}
+                value={newSeasonNum}
+                onChange={(e) => setNewSeasonNum(e.target.value)}
+                className="w-20 rounded-lg border border-zinc-700 bg-obsidian px-2.5 py-1.5 text-xs text-white"
+                placeholder="No."
+              />
+              <input
+                value={newSeasonTitle}
+                onChange={(e) => setNewSeasonTitle(e.target.value)}
+                className="rounded-lg border border-zinc-700 bg-obsidian px-3 py-1.5 text-xs text-white"
+                placeholder="Season title (e.g. Season 2)"
+              />
+              <button
+                type="submit"
+                className="rounded-lg border border-gold/50 bg-gold/10 px-3 py-1.5 text-xs font-semibold text-gold hover:bg-gold/20"
+              >
+                + Add Season
+              </button>
+            </form>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => setSelectedSeasonId('all')}
+              className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                selectedSeasonId === 'all'
+                  ? 'bg-gold text-obsidian'
+                  : 'border border-zinc-700 text-zinc-300'
+              }`}
+            >
+              All Seasons
+            </button>
+            {seasons.map((sn) => (
+              <button
+                key={sn.id}
+                onClick={() => setSelectedSeasonId(sn.id)}
+                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                  selectedSeasonId === sn.id
+                    ? 'bg-gold text-obsidian'
+                    : 'border border-zinc-700 text-zinc-300'
+                }`}
+              >
+                S{sn.season_number}: {sn.title}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {/* Add Episode Form */}
         <form
           onSubmit={handleCreateEpisode}
           className="rounded-xl border border-zinc-800 bg-charcoal p-5 space-y-4"
         >
           <div className="flex items-center gap-2 text-sm font-semibold text-gold">
-            <Plus className="h-4 w-4" /> Add New Episode to Season 1
+            <Plus className="h-4 w-4" /> Add New Episode
           </div>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-6">
             <input
@@ -360,14 +489,17 @@ export function DramasTab({
               onChange={(e) => setEpTitle(e.target.value)}
               className="md:col-span-2 rounded-lg border border-zinc-700 bg-obsidian px-3 py-2 text-sm text-white"
             />
-            <input
-              type="number"
-              min={10}
-              value={epDuration}
-              onChange={(e) => setEpDuration(Number(e.target.value))}
+            <select
+              value={epTargetSeasonId}
+              onChange={(e) => setEpTargetSeasonId(e.target.value)}
               className="rounded-lg border border-zinc-700 bg-obsidian px-3 py-2 text-sm text-white"
-              placeholder="Seconds"
-            />
+            >
+              {seasons.map((sn) => (
+                <option key={sn.id} value={sn.id}>
+                  {sn.title}
+                </option>
+              ))}
+            </select>
             <select
               value={epAccessRule}
               onChange={(e) => setEpAccessRule(e.target.value as any)}
@@ -384,12 +516,27 @@ export function DramasTab({
               Add Episode
             </button>
           </div>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-5">
             <input
               placeholder="Short episode hook / synopsis..."
               value={epDesc}
               onChange={(e) => setEpDesc(e.target.value)}
-              className="md:col-span-3 rounded-lg border border-zinc-700 bg-obsidian px-3 py-2 text-sm text-white"
+              className="md:col-span-2 rounded-lg border border-zinc-700 bg-obsidian px-3 py-2 text-sm text-white"
+            />
+            <input
+              type="number"
+              min={10}
+              value={epDuration}
+              onChange={(e) => setEpDuration(Number(e.target.value))}
+              className="rounded-lg border border-zinc-700 bg-obsidian px-3 py-2 text-sm text-white"
+              placeholder="Seconds"
+            />
+            <input
+              type="date"
+              value={epReleaseDate}
+              onChange={(e) => setEpReleaseDate(e.target.value)}
+              className="rounded-lg border border-zinc-700 bg-obsidian px-3 py-2 text-sm text-white"
+              title="Schedule release date"
             />
             <select
               value={epPublishStatus}
@@ -397,6 +544,7 @@ export function DramasTab({
               className="rounded-lg border border-zinc-700 bg-obsidian px-3 py-2 text-sm text-white"
             >
               <option value="published">Publish Immediately</option>
+              <option value="scheduled">Scheduled Release</option>
               <option value="draft">Save as Draft</option>
             </select>
           </div>
@@ -428,7 +576,12 @@ export function DramasTab({
             </span>
           </div>
           <div className="divide-y divide-zinc-800/80">
-            {episodes.map((ep) => {
+            {episodes
+              .filter(
+                (ep) =>
+                  selectedSeasonId === 'all' || ep.season_id === selectedSeasonId,
+              )
+              .map((ep) => {
               const hasVideo = Boolean(ep.video_asset_ref || ep.hls_manifest_url);
               return (
                 <div
@@ -579,6 +732,93 @@ export function DramasTab({
                 </button>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* Edit Drama Details Modal */}
+        {showEditModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+            <form
+              onSubmit={handleSaveDramaEdits}
+              className="w-full max-w-lg rounded-2xl border border-zinc-700 bg-charcoal p-6 space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-bold text-white">Edit Drama Details</h3>
+                <button
+                  type="button"
+                  onClick={() => setShowEditModal(false)}
+                  className="text-zinc-400 hover:text-white"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <input
+                required
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                placeholder="Series Title"
+                className="w-full rounded-lg border border-zinc-700 bg-obsidian px-3 py-2 text-sm text-white"
+              />
+              <textarea
+                required
+                rows={3}
+                value={editDesc}
+                onChange={(e) => setEditDesc(e.target.value)}
+                placeholder="Synopsis"
+                className="w-full rounded-lg border border-zinc-700 bg-obsidian px-3 py-2 text-sm text-white"
+              />
+              <div className="grid grid-cols-2 gap-3">
+                <input
+                  type="number"
+                  min={0}
+                  value={editFreeEps}
+                  onChange={(e) => setEditFreeEps(Number(e.target.value))}
+                  placeholder="Free Episodes"
+                  className="rounded-lg border border-zinc-700 bg-obsidian px-3 py-2 text-sm text-white"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  value={editPriceInr}
+                  onChange={(e) => setEditPriceInr(Number(e.target.value))}
+                  placeholder="24h Pass INR"
+                  className="rounded-lg border border-zinc-700 bg-obsidian px-3 py-2 text-sm text-white"
+                />
+              </div>
+              <div className="flex gap-4 text-xs text-zinc-200">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={editFeatured}
+                    onChange={(e) => setEditFeatured(e.target.checked)}
+                  />
+                  Featured Banner
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={editTrending}
+                    onChange={(e) => setEditTrending(e.target.checked)}
+                  />
+                  Trending Rank
+                </label>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowEditModal(false)}
+                  className="rounded-lg border border-zinc-700 px-4 py-2 text-xs text-zinc-300"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-gold px-4 py-2 text-xs font-semibold text-obsidian"
+                >
+                  Save Changes
+                </button>
+              </div>
+            </form>
           </div>
         )}
 

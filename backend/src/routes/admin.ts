@@ -4,9 +4,12 @@ import type { AppConfig } from '../config/env.js';
 import type { DatabaseClient } from '../db/database.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/errorHandler.js';
-import { refundOrChargebackTransaction } from '../services/razorpayService.js';
 import {
-  deleteLocalAssetIfExists,
+  reconcileRazorpayOrder,
+  refundOrChargebackTransaction,
+} from '../services/razorpayService.js';
+import {
+  deleteStoredAsset,
   persistUploadedBuffer,
 } from '../services/storageService.js';
 import { istDateKey, newId, nowIso } from '../utils/crypto.js';
@@ -363,7 +366,7 @@ export function createAdminRouter(db: DatabaseClient, config: AppConfig): Router
   router.delete(
     '/series/:seriesId',
     requireAdmin(['super_admin', 'content_manager']),
-    asyncHandler((req, res) => {
+    asyncHandler(async (req, res) => {
       const confirmed =
         req.query.confirm === 'true' || (req.body as { confirm?: boolean })?.confirm === true;
       if (!confirmed) {
@@ -415,9 +418,7 @@ export function createAdminRouter(db: DatabaseClient, config: AppConfig): Router
       });
 
       for (const a of assets) {
-        if (a.storage_provider === 'local_fs') {
-          deleteLocalAssetIfExists(config.uploadDir, a.object_key);
-        }
+        await deleteStoredAsset(config, a.storage_provider, a.object_key);
       }
 
       res.json({ deleted: true, archived: false, seriesId: series.id });
@@ -640,7 +641,7 @@ export function createAdminRouter(db: DatabaseClient, config: AppConfig): Router
   router.delete(
     '/episodes/:episodeId',
     requireAdmin(['super_admin', 'content_manager']),
-    asyncHandler((req, res) => {
+    asyncHandler(async (req, res) => {
       const confirmed =
         req.query.confirm === 'true' || (req.body as { confirm?: boolean })?.confirm === true;
       if (!confirmed) {
@@ -673,8 +674,8 @@ export function createAdminRouter(db: DatabaseClient, config: AppConfig): Router
         syncSeriesEpisodeCount(ep.series_id);
       });
 
-      if (asset && asset.storage_provider === 'local_fs') {
-        deleteLocalAssetIfExists(config.uploadDir, asset.object_key);
+      if (asset) {
+        await deleteStoredAsset(config, asset.storage_provider, asset.object_key);
       }
 
       res.json({ deleted: true, episodeId: ep.id });
@@ -1054,6 +1055,18 @@ export function createAdminRouter(db: DatabaseClient, config: AppConfig): Router
         transactionId: String(req.params.txId),
         action: action === 'chargeback' ? 'chargeback' : 'refunded',
         reason,
+      });
+      res.json(outcome);
+    }),
+  );
+
+  router.post(
+    '/transactions/:txId/reconcile',
+    requireAdmin(['super_admin', 'finance_analyst']),
+    asyncHandler(async (req, res) => {
+      const outcome = await reconcileRazorpayOrder(db, config, {
+        transactionId: String(req.params.txId),
+        isAdmin: true,
       });
       res.json(outcome);
     }),

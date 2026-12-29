@@ -280,6 +280,11 @@ export const adminApi = {
       method: 'POST',
       body: JSON.stringify({ action, reason }),
     }),
+  reconcileTransaction: (txId: string) =>
+    apiFetch<{ transactionId: string; reconciled: boolean; status: string; message: string }>(
+      `/api/v1/admin/transactions/${txId}/reconcile`,
+      { method: 'POST' },
+    ),
   listSubscriptions: () =>
     apiFetch<{ subscriptions: any[] }>('/api/v1/admin/subscriptions'),
   listSupportTickets: () =>

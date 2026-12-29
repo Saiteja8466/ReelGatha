@@ -172,7 +172,23 @@ export function MonetizationTab({
                       {t.status} {t.isSandbox ? '(test)' : ''}
                     </span>
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 flex flex-wrap gap-2">
+                    {t.status === 'pending' && (
+                      <button
+                        onClick={async () => {
+                          try {
+                            const res = await adminApi.reconcileTransaction(t.id);
+                            onToast(res.message);
+                            await onRefresh();
+                          } catch (err: any) {
+                            onToast(err.message, true);
+                          }
+                        }}
+                        className="rounded border border-gold/40 px-2.5 py-1 text-gold hover:bg-gold/10"
+                      >
+                        Reconcile
+                      </button>
+                    )}
                     {t.status === 'verified' && (
                       <button
                         onClick={async () => {

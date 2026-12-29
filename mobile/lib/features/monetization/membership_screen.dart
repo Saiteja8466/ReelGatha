@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/theme/app_colors.dart';
 import 'package:reelgatha/core/constants/app_constants.dart';
 import 'package:reelgatha/core/network/live_app_state.dart';
+import 'package:reelgatha/core/widgets/cinema_ui.dart';
 import 'package:reelgatha/core/widgets/guest_auth_prompt.dart';
 import 'package:reelgatha/core/widgets/responsive_center.dart';
 import 'package:reelgatha/data/models/account_models.dart';
@@ -191,29 +192,50 @@ class _MembershipScreenState extends State<MembershipScreen> {
                   ),
                 ],
                 Container(
-                  padding: const EdgeInsets.all(20),
+                  padding: const EdgeInsets.all(22),
                   decoration: BoxDecoration(
-                    gradient: const LinearGradient(
+                    gradient: LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
-                      colors: [AppColors.goldSurface, AppColors.charcoalCard],
+                      colors: [
+                        AppColors.goldSurface.withValues(alpha: 0.9),
+                        AppColors.charcoalCard,
+                      ],
                     ),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: AppColors.goldBright, width: 1.2),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(
+                      color: AppColors.goldBright,
+                      width: 1.3,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.goldBright.withValues(alpha: 0.12),
+                        blurRadius: 28,
+                        offset: const Offset(0, 10),
+                      ),
+                    ],
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'OPTIONAL PREMIUM MEMBERSHIP',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1.0,
-                          color: AppColors.goldBright,
-                        ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Flexible(
+                            child: CinemaStatusBadge(
+                              label: 'OPTIONAL PREMIUM MEMBERSHIP',
+                              filled: true,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Icon(
+                            Icons.workspace_premium_rounded,
+                            color: AppColors.goldBright.withValues(alpha: 0.9),
+                            size: 24,
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 12),
                       Text(
                         '₹${readiness.monthlyMembershipPriceInr} / month',
                         style: Theme.of(context).textTheme.displaySmall,
@@ -223,7 +245,7 @@ class _MembershipScreenState extends State<MembershipScreen> {
                         'Completely optional monthly plan. Unlocks all eligible premium episodes across all published series with zero advertisements and no ₹2 pass needed.',
                         style: Theme.of(context).textTheme.bodyMedium,
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
                       const _BenefitLine(text: 'Ad-free viewing across Home & episodes'),
                       const _BenefitLine(text: 'All eligible premium episodes & exclusive series'),
                       const _BenefitLine(text: 'No ₹2 series passes or rewarded ads needed'),

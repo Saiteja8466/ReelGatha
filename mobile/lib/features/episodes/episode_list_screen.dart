@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:reelgatha/app/theme/app_colors.dart';
 import 'package:reelgatha/core/constants/app_constants.dart';
+import 'package:reelgatha/core/widgets/cinema_ui.dart';
 import 'package:reelgatha/core/widgets/cinematic_empty_state.dart';
 import 'package:reelgatha/core/widgets/cinematic_error_state.dart';
 import 'package:reelgatha/core/widgets/cinematic_loader.dart';
@@ -169,28 +169,24 @@ class _EpisodeListScreenState extends State<EpisodeListScreen> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: AppColors.charcoalCard,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.borderSubtle),
-            ),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: CinemaGlassSurface(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            borderRadius: 14,
+            goldBorder: true,
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Loaded ${_episodes.length} of $_totalItems episodes',
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-                Text(
-                  'Page $_currentPage • Lazy Loaded',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.goldBright,
+                Expanded(
+                  child: Text(
+                    'Loaded ${_episodes.length} of $_totalItems episodes',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleSmall,
                   ),
+                ),
+                const SizedBox(width: 8),
+                CinemaStatusBadge(
+                  label: 'Page $_currentPage • Lazy Loaded',
                 ),
               ],
             ),
@@ -256,8 +252,8 @@ class _EpisodeListScreenState extends State<EpisodeListScreen> {
                           ? progress!.progressSeconds
                           : 0;
                       Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => VideoPlayerScreen(
+                        cinemaPageRoute<void>(
+                          VideoPlayerScreen(
                             series: widget.series,
                             initialEpisode: episode,
                             appState: widget.appState,

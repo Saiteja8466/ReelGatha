@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/theme/app_colors.dart';
 import 'package:reelgatha/core/constants/app_strings.dart';
+import 'package:reelgatha/core/widgets/cinema_ui.dart';
 import 'package:reelgatha/core/widgets/cinematic_empty_state.dart';
 import 'package:reelgatha/core/widgets/drama_poster_art.dart';
 import 'package:reelgatha/core/widgets/guest_auth_prompt.dart';
@@ -38,9 +39,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
   void _openSeries(SeriesModel series) {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            SeriesDetailsScreen(series: series, appState: widget.appState),
+      cinemaPageRoute<void>(
+        SeriesDetailsScreen(series: series, appState: widget.appState),
       ),
     );
   }
@@ -78,11 +78,17 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
         return Scaffold(
           body: IndexedStack(index: _selectedIndex, children: pages),
-          bottomNavigationBar: NavigationBar(
-            selectedIndex: _selectedIndex,
-            onDestinationSelected: (index) =>
-                setState(() => _selectedIndex = index),
-            destinations: [
+          bottomNavigationBar: Container(
+            decoration: const BoxDecoration(
+              border: Border(
+                top: BorderSide(color: AppColors.borderSubtle, width: 0.8),
+              ),
+            ),
+            child: NavigationBar(
+              selectedIndex: _selectedIndex,
+              onDestinationSelected: (index) =>
+                  setState(() => _selectedIndex = index),
+              destinations: [
               NavigationDestination(
                 icon: const Icon(Icons.home_outlined),
                 selectedIcon: const Icon(Icons.home_rounded),
@@ -109,6 +115,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 label: strings.profileTab,
               ),
             ],
+          ),
           ),
         );
       },
@@ -153,33 +160,53 @@ class _CategoriesGridView extends StatelessWidget {
                   .length;
               return InkWell(
                 onTap: () => onBrowseGenreInHome(genre.id),
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(18),
                 child: Container(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.all(15),
                   decoration: BoxDecoration(
-                    color: AppColors.charcoalCard,
-                    borderRadius: BorderRadius.circular(16),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: <Color>[
+                        genre.accentColor.withValues(alpha: 0.14),
+                        AppColors.charcoalCard,
+                      ],
+                    ),
+                    borderRadius: BorderRadius.circular(18),
                     border: Border.all(
-                      color: genre.accentColor.withValues(alpha: 0.45),
+                      color: genre.accentColor.withValues(alpha: 0.4),
                     ),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Icon(genre.icon, color: genre.accentColor, size: 26),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            genre.localizedName(appState.languageCode),
-                            style: Theme.of(context).textTheme.titleMedium,
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: AppColors.obsidian.withValues(alpha: 0.72),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              genre.icon,
+                              color: genre.accentColor,
+                              size: 20,
+                            ),
                           ),
-                          Text(
-                            '$count sample series',
-                            style: Theme.of(context).textTheme.bodySmall,
+                          CinemaStatusBadge(
+                            label: '$count DRAMA${count == 1 ? '' : 'S'}',
+                            color: genre.accentColor,
                           ),
                         ],
+                      ),
+                      Text(
+                        genre.localizedName(appState.languageCode),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium,
                       ),
                     ],
                   ),

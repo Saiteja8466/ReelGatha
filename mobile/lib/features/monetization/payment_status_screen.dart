@@ -68,10 +68,19 @@ class _StatusRowCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: AppColors.charcoalCard,
-        borderRadius: BorderRadius.circular(16),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            isReady
+                ? AppColors.goldSurface.withValues(alpha: 0.35)
+                : AppColors.charcoalElevated,
+            AppColors.charcoalCard,
+          ],
+        ),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(
           color: isReady ? AppColors.goldBorder : AppColors.borderSubtle,
         ),

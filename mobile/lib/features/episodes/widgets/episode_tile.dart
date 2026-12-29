@@ -164,9 +164,25 @@ class EpisodeTile extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Icon(
-              Icons.chevron_right_rounded,
-              color: isUnlocked ? AppColors.goldBright : AppColors.textMuted,
+            Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                color: isUnlocked
+                    ? AppColors.goldSurface
+                    : AppColors.charcoalElevated,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: isUnlocked
+                      ? AppColors.goldBorder
+                      : AppColors.borderSubtle,
+                ),
+              ),
+              child: Icon(
+                isUnlocked ? Icons.play_arrow_rounded : Icons.lock_outline_rounded,
+                size: 16,
+                color: isUnlocked ? AppColors.goldBright : AppColors.textMuted,
+              ),
             ),
           ],
         ),

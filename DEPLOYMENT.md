@@ -93,3 +93,32 @@ flutter build apk --release --dart-define=API_BASE_URL=https://reelgatha-backend
 flutter build web --dart-define=API_BASE_URL=https://reelgatha-backend.onrender.com
 ```
 See `VIDEO_HOSTING_AND_LIMITS.md` before uploading full production episodes.
+
+
+---
+
+## Verified Local Build Notes (Android OneDrive Workaround & Migrations)
+
+### Applying Database Migrations In Order (Manual Deployment)
+Execute inside your Supabase SQL Editor or CLI cleanly in strict numerical order (never modify `0001`–`0003`):
+1. `supabase/migrations/202612290001_initial_schema.sql`
+2. `supabase/migrations/202612290002_monetization_membership_hardening.sql`
+3. `supabase/migrations/202612290003_full_ott_backend_wallet_seasons.sql`
+
+Verify before deployment locally with:
+```bash
+python supabase/scripts/validate_migration.py
+```
+
+### Android APK Build on OneDrive-Synced Windows Machines
+If the repository resides under a Windows OneDrive Files On-Demand folder (`ReparsePoint` tag `0x9000201a`), Gradle fails with `not a regular file`. Use the repeatable staging build script outside OneDrive:
+```powershell
+powershell -ExecutionPolicy Bypass -File "mobile\scripts\build_android_apk.ps1"
+```
+This mirrors `mobile/` into `%LOCALAPPDATA%\rg_apk`, excludes accidental `* - Copy*` files, clears reparse attributes, runs `flutter build apk --debug --no-tree-shake-icons`, copies `app-debug.apk` back to `mobile/build/app/outputs/flutter-apk/app-debug.apk`, and removes temporary staging files.
+
+### Flutter Web Build Note (Windows Smart App Control)
+On Windows hosts with Smart App Control blocking `font-subset.exe`, pass `--no-tree-shake-icons`:
+```powershell
+flutter build web --no-tree-shake-icons --dart-define=API_BASE_URL=http://localhost:4000
+```

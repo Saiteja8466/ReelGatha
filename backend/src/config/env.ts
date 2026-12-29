@@ -127,7 +127,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     publicBaseUrl: overrides.publicBaseUrl || process.env.PUBLIC_BASE_URL || 'http://localhost:4000',
     maxVideoUploadBytes: (Number.isFinite(maxMb) && maxMb > 0 ? maxMb : 50) * 1024 * 1024,
     ffmpegAvailable: detectFfmpeg(),
-    cloudflareR2: {
+    cloudflareR2: overrides.cloudflareR2 ?? {
       accountId: process.env.CLOUDFLARE_R2_ACCOUNT_ID || '',
       bucket: process.env.CLOUDFLARE_R2_BUCKET || '',
       accessKeyId: process.env.CLOUDFLARE_R2_ACCESS_KEY_ID || '',
