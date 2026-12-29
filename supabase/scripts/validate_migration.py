@@ -335,11 +335,52 @@ def validate() -> int:
         funcs_2 = extract_function_blocks(cleaned_2)
         low_2 = cleaned_2.lower()
 
+        guard_sub_norm = re.sub(r"\s+", " ", funcs_2.get("guard_subscription_integrity", "").lower())
+        sync_sub_norm = re.sub(r"\s+", " ", funcs_2.get("sync_subscription_server", "").lower())
+        has_mem_norm = re.sub(r"\s+", " ", funcs_2.get("has_active_membership", "").lower())
+        entitle_norm = re.sub(r"\s+", " ", funcs_2.get("check_episode_entitlement_server", "").lower())
+        summary_norm = re.sub(r"\s+", " ", funcs_2.get("get_my_monetization_state", "").lower())
+
         checks.append(("latest_transaction_id" in low_2 and "revoked_at" in low_2, "Migration 0002 missing subscriptions lifecycle columns"))
         checks.append(("create trigger trg_subscriptions_integrity" in low_2, "Migration 0002 missing trg_subscriptions_integrity"))
         checks.append(("create trigger trg_payment_transactions_sub_refund_sync" in low_2, "Migration 0002 missing trg_payment_transactions_sub_refund_sync"))
-        checks.append(("'subscription_initial', 'subscription_renewal'" in low_2 and "series_purchase" not in funcs_2.get("guard_subscription_integrity", "").lower().split("transaction_type not in")[1].split(";")[0], "guard_subscription_integrity must reject non-subscription transaction types"))
-        checks.append(("69900" in funcs_2.get("sync_subscription_server", ""), "sync_subscription_server missing 69900 paise (₹699) check"))
+
+        # Exact plan code reelgatha_premium_monthly_699 and 69900 paise (₹699) enforcement
+        for label, span in (
+            ("guard_subscription_integrity", guard_sub_norm),
+            ("sync_subscription_server", sync_sub_norm),
+            ("has_active_membership", has_mem_norm),
+            ("check_episode_entitlement_server", entitle_norm),
+        ):
+            checks.append(("'reelgatha_premium_monthly_699'" in span, f"{label} must enforce exact plan_code 'reelgatha_premium_monthly_699'"))
+            checks.append(("69900" in span, f"{label} must enforce 69900 paise (₹699)"))
+
+        # Provider match against payment_transactions
+        checks.append(("v_tx.provider is distinct from new.provider" in guard_sub_norm, "guard_subscription_integrity must verify provider matches transaction provider"))
+        checks.append(("v_tx.provider is distinct from p_provider" in sync_sub_norm, "sync_subscription_server must verify provider matches transaction provider"))
+        checks.append(("pt.provider = s.provider" in has_mem_norm and "pt.provider = s.provider" in entitle_norm, "membership checks must verify pt.provider = s.provider"))
+
+        # Prevent ₹2 series_purchase transactions from activating ₹699 membership
+        checks.append((
+            "v_tx.transaction_type not in ('subscription_initial', 'subscription_renewal')" in guard_sub_norm
+            and "v_tx.transaction_type not in ('subscription_initial', 'subscription_renewal')" in sync_sub_norm
+            and "pt.transaction_type in ('subscription_initial', 'subscription_renewal')" in has_mem_norm
+            and "pt.transaction_type in ('subscription_initial', 'subscription_renewal')" in entitle_norm,
+            "membership triggers/RPCs must reject non-subscription transaction types (including ₹2 series_purchase)",
+        ))
+
+        # Prevent creating a 'cancelled' subscription without existing verified membership
+        checks.append((bool(re.search(r"if\s+tg_op\s*=\s*'insert'\s+then.*?if\s+new\.status\s+not\s+in\s*\('active',\s*'grace_period'\)", guard_sub_norm)), "guard_subscription_integrity must reject inserting new subscription in cancelled/expired/refunded state"))
+        checks.append((bool(re.search(r"if\s+not\s+found\s+then.*?if\s+v_target_status\s+not\s+in\s*\('active',\s*'grace_period'\)", sync_sub_norm)), "sync_subscription_server must reject creating cancelled subscription without existing membership"))
+
+        # Preserve already-paid current_period_end on cancelled status and require new verified tx to extend/reactivate
+        checks.append(("if new.status in ('cancelled', 'expired', 'paused') and new.current_period_end > old.current_period_end" in guard_sub_norm, "guard_subscription_integrity must forbid extending current_period_end on cancelled/expired/paused"))
+        checks.append(("new.latest_transaction_id is not distinct from old.latest_transaction_id" in guard_sub_norm, "guard_subscription_integrity must require new verified latest_transaction_id on renewal/reactivation"))
+        checks.append(("v_effective_end := v_existing.current_period_end" in sync_sub_norm, "sync_subscription_server must preserve already-paid current_period_end when cancelling/pausing"))
+        checks.append(("if v_existing.status = 'refunded' and v_target_status <> 'refunded'" in sync_sub_norm, "sync_subscription_server must enforce refunded finality"))
+        checks.append(("if old.status = 'refunded' and new.status <> 'refunded'" in guard_sub_norm, "guard_subscription_integrity must forbid transitions out of refunded"))
+        checks.append(("if old.status = 'expired' and new.status in ('cancelled', 'paused')" in guard_sub_norm, "guard_subscription_integrity must block expired -> cancelled/paused transition"))
+        checks.append(("pt.status = 'verified'" in has_mem_norm and "pt.status = 'verified'" in entitle_norm and "pt.status = 'verified'" in summary_norm, "all membership queries must verify joined payment_transactions status = 'verified'"))
 
         m2_server_only = [
             "has_active_membership(uuid)",
@@ -355,7 +396,7 @@ def validate() -> int:
             checks.append((bool(re.search(rf"grant\s+execute\s+on\s+function\s+public\.{esc}\s+to\s+service_role", low_2)), f"Migration 0002 public.{sig} missing service_role grant"))
 
         checks.append(("revoke all on function public.get_my_monetization_state() from public, anon" in low_2, "get_my_monetization_state must be revoked from public, anon"))
-        checks.append(("auth.uid()" in funcs_2.get("get_my_monetization_state", "").lower(), "get_my_monetization_state must scope strictly to auth.uid()"))
+        checks.append(("auth.uid()" in summary_norm, "get_my_monetization_state must scope strictly to auth.uid()"))
 
         for fn_name, fn_span in funcs_2.items():
             checks.append(("set search_path = pg_catalog, public" in fn_span.lower(), f"Migration 0002 public.{fn_name} missing locked search_path"))

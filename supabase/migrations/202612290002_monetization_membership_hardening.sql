@@ -2,12 +2,12 @@
 -- Extends 202612290001_initial_schema.sql WITHOUT modifying already-applied migration 0001.
 -- Covers:
 --   1. Subscription lifecycle integrity (latest_transaction_id, revoked_at, revoke_reason)
---   2. ₹2 series_purchase vs ₹699 recurring membership isolation & price verification
---   3. Automatic refund/chargeback cascade from payment_transactions -> subscriptions
---   4. Server-only subscription sync & check RPCs (sync_subscription_server, has_active_membership)
---   5. Updated check_episode_entitlement_server honoring Priority:
---      Free Ep (1-6) -> Active Membership -> Active 24h ₹2 Pass -> Rewarded-Ad Unlock -> Locked
---   6. Auth-scoped read summary (get_my_monetization_state) & lapse sweeper
+--   2. Strict plan_code ('reelgatha_premium_monthly_699'), ₹699 (69900 paise) INR, and provider matching
+--   3. Strict status transition validation preventing phantom cancelled memberships or unverified period extensions
+--   4. ₹2 series_purchase vs ₹699 recurring membership isolation
+--   5. Automatic refund/chargeback cascade from payment_transactions -> subscriptions
+--   6. Server-only sync & entitlement RPCs (sync_subscription_server, has_active_membership, check_episode_entitlement_server)
+--   7. Auth-scoped summary (get_my_monetization_state) & lapse sweeper
 
 -- ============================================================================
 -- 1. SUBSCRIPTIONS LIFECYCLE COLUMNS, INDEX & CONSTRAINTS
@@ -36,8 +36,10 @@ alter table public.subscriptions
 -- 2. SUBSCRIPTION INTEGRITY TRIGGER & REFUND/CHARGEBACK CASCADE
 -- ============================================================================
 
--- Prevents reactivating refunded subscriptions, blocks ₹2 series_purchase
--- transactions from ever activating memberships, and enforces ₹699 INR checks.
+-- Enforces exact plan_code ('reelgatha_premium_monthly_699'), 69900 paise INR,
+-- provider matching against payment_transactions, blocking ₹2 series_purchase
+-- transactions, requiring verified initial payment before any subscription creation,
+-- and validating legal subscription status transitions.
 create or replace function public.guard_subscription_integrity()
 returns trigger
 language plpgsql
@@ -46,70 +48,126 @@ as $$
 declare
   v_tx public.payment_transactions%rowtype;
 begin
-  if tg_op = 'UPDATE' then
-    if old.status = 'refunded' and new.status in ('active', 'grace_period', 'cancelled') then
-      raise exception 'Forbidden: refunded subscription cannot be reactivated; start a new verified subscription';
-    end if;
-    if new.user_id is distinct from old.user_id then
-      raise exception 'Forbidden: subscription user_id cannot be reassigned';
-    end if;
-  end if;
-
+  -- Strict currency, plan code, and ₹699 price validation
   if new.currency is distinct from 'INR' then
     raise exception 'Invalid subscription currency: expected INR, got %', coalesce(new.currency, '<null>');
   end if;
 
-  if new.plan_code = 'reelgatha_premium_monthly_699' and new.price_paise is distinct from 69900 then
+  if new.plan_code is distinct from 'reelgatha_premium_monthly_699' then
+    raise exception 'Invalid plan_code: expected reelgatha_premium_monthly_699, got %', coalesce(new.plan_code, '<null>');
+  end if;
+
+  if new.price_paise is distinct from 69900 then
     raise exception 'Invalid monthly membership price: expected 69900 paise (₹699), got %', new.price_paise;
   end if;
 
-  if new.status in ('active', 'grace_period') and new.latest_transaction_id is null then
-    raise exception 'Forbidden: active or grace_period subscription requires a verified latest_transaction_id';
+  if new.provider not in ('google_play', 'revenuecat') then
+    raise exception 'Unsupported subscription provider: %', coalesce(new.provider, '<null>');
   end if;
 
-  if new.latest_transaction_id is not null then
-    select *
-      into v_tx
-    from public.payment_transactions
-    where id = new.latest_transaction_id;
+  -- Every subscription record (including cancelled/expired history) must be
+  -- backed by a verified subscription payment transaction.
+  if new.latest_transaction_id is null then
+    raise exception 'Forbidden: subscription requires a verified latest_transaction_id';
+  end if;
 
-    if not found then
-      raise exception 'Invalid subscription: latest_transaction_id % not found', new.latest_transaction_id;
+  select *
+    into v_tx
+  from public.payment_transactions
+  where id = new.latest_transaction_id;
+
+  if not found then
+    raise exception 'Invalid subscription: latest_transaction_id % not found', new.latest_transaction_id;
+  end if;
+
+  if v_tx.user_id <> new.user_id then
+    raise exception 'Invalid subscription: transaction ownership mismatch';
+  end if;
+
+  if v_tx.provider is distinct from new.provider then
+    raise exception 'Provider mismatch: subscription provider % does not match transaction provider %',
+      new.provider, v_tx.provider;
+  end if;
+
+  if v_tx.transaction_type not in ('subscription_initial', 'subscription_renewal') then
+    raise exception 'Forbidden: transaction_type % cannot grant a recurring membership', v_tx.transaction_type;
+  end if;
+
+  if v_tx.series_id is not null then
+    raise exception 'Invalid subscription: subscription transaction must not bind a single series_id';
+  end if;
+
+  if v_tx.currency is distinct from 'INR' then
+    raise exception 'Invalid subscription transaction currency: expected INR, got %', coalesce(v_tx.currency, '<null>');
+  end if;
+
+  if v_tx.amount_paise is distinct from 69900 then
+    raise exception 'Subscription amount mismatch: expected 69900 paise (₹699), got %', v_tx.amount_paise;
+  end if;
+
+  if tg_op = 'INSERT' then
+    -- Prevent inserting a pre-cancelled, expired, paused, or refunded membership row
+    -- without an already-verified prior active subscription lifecycle.
+    if new.status not in ('active', 'grace_period') then
+      raise exception 'Forbidden: new subscription must be created in active or grace_period state after payment verification, got %', new.status;
+    end if;
+    if v_tx.status <> 'verified' then
+      raise exception 'Forbidden: creating a subscription requires a verified payment_transactions row';
+    end if;
+  elsif tg_op = 'UPDATE' then
+    if new.user_id is distinct from old.user_id then
+      raise exception 'Forbidden: subscription user_id cannot be reassigned';
     end if;
 
-    if v_tx.user_id <> new.user_id then
-      raise exception 'Invalid subscription: transaction ownership mismatch';
+    if new.provider is distinct from old.provider then
+      raise exception 'Forbidden: subscription provider cannot change from % to %', old.provider, new.provider;
     end if;
 
-    if v_tx.transaction_type not in ('subscription_initial', 'subscription_renewal') then
-      raise exception 'Forbidden: transaction_type % cannot grant a recurring membership', v_tx.transaction_type;
+    -- Legal status transition matrix
+    if old.status = 'refunded' and new.status <> 'refunded' then
+      raise exception 'Forbidden: refunded subscription cannot transition to %', new.status;
+    elsif old.status = 'expired' and new.status in ('cancelled', 'paused') then
+      raise exception 'Forbidden: expired subscription cannot transition to %', new.status;
+    elsif old.status = 'cancelled' and new.status = 'paused' then
+      raise exception 'Forbidden: cancelled subscription cannot transition to paused';
     end if;
 
-    if v_tx.series_id is not null then
-      raise exception 'Invalid subscription: subscription transaction must not bind a single series_id';
-    end if;
-
-    if v_tx.currency is distinct from 'INR' then
-      raise exception 'Invalid subscription transaction currency: expected INR, got %', coalesce(v_tx.currency, '<null>');
-    end if;
-
-    if new.status in ('active', 'grace_period') then
+    -- Reactivating/renewing out of cancelled/expired/paused or extending period
+    -- requires a NEW verified payment transaction.
+    if (
+      old.status in ('cancelled', 'expired', 'paused')
+      and new.status in ('active', 'grace_period')
+    ) or (
+      new.current_period_end > old.current_period_end
+    ) then
+      if new.latest_transaction_id is not distinct from old.latest_transaction_id then
+        raise exception 'Forbidden: renewing, reactivating, or extending current_period_end requires a new verified latest_transaction_id';
+      end if;
       if v_tx.status <> 'verified' then
-        raise exception 'Forbidden: active subscription requires a verified payment_transactions row';
+        raise exception 'Forbidden: renewing or extending membership requires a verified payment transaction';
       end if;
-      if v_tx.amount_paise is distinct from new.price_paise then
-        raise exception 'Subscription amount mismatch: expected % paise, got %', new.price_paise, v_tx.amount_paise;
-      end if;
+    end if;
+
+    -- Voluntary cancellation, expiration, or pause cannot extend the already-paid period.
+    if new.status in ('cancelled', 'expired', 'paused')
+       and new.current_period_end > old.current_period_end then
+      raise exception 'Forbidden: % status cannot extend current_period_end beyond already-paid period', new.status;
     end if;
   end if;
 
-  if new.status in ('active', 'grace_period') and new.revoked_at is not null then
-    raise exception 'Invalid subscription state: active subscription cannot have revoked_at';
-  end if;
-
-  if new.status = 'cancelled' then
+  if new.status in ('active', 'grace_period') then
+    if v_tx.status <> 'verified' then
+      raise exception 'Forbidden: active subscription requires a verified payment_transactions row';
+    end if;
+    if new.revoked_at is not null then
+      raise exception 'Invalid subscription state: active subscription cannot have revoked_at';
+    end if;
+  elsif new.status = 'cancelled' then
+    -- Retains access only until already-paid current_period_end; never renews automatically.
     new.auto_renew := false;
     new.cancelled_at := coalesce(new.cancelled_at, now());
+  elsif new.status = 'expired' then
+    new.auto_renew := false;
   elsif new.status = 'refunded' then
     new.auto_renew := false;
     new.revoked_at := coalesce(new.revoked_at, now());
@@ -160,7 +218,7 @@ create trigger trg_payment_transactions_sub_refund_sync
 -- 3. SERVER-ONLY MEMBERSHIP CHECK, SYNC & ENTITLEMENT PRIORITY RPCS
 -- ============================================================================
 
--- Checks whether user holds an active, unrevoked, unexpired membership.
+-- Checks whether user holds an active, unrevoked, unexpired, verified ₹699 membership.
 create or replace function public.has_active_membership(p_user_id uuid)
 returns boolean
 language sql
@@ -172,12 +230,23 @@ as $$
     select 1
     from public.subscriptions s
     join public.profiles p on p.id = s.user_id
+    join public.payment_transactions pt on pt.id = s.latest_transaction_id
     where s.user_id = p_user_id
       and p.is_active = true
+      and s.plan_code = 'reelgatha_premium_monthly_699'
+      and s.price_paise = 69900
+      and s.currency = 'INR'
       and s.revoked_at is null
       and s.status in ('active', 'grace_period', 'cancelled')
       and s.current_period_start <= now()
       and s.current_period_end > now()
+      and pt.user_id = s.user_id
+      and pt.provider = s.provider
+      and pt.transaction_type in ('subscription_initial', 'subscription_renewal')
+      and pt.currency = 'INR'
+      and pt.amount_paise = 69900
+      and pt.series_id is null
+      and pt.status = 'verified'
   );
 $$;
 
@@ -206,22 +275,56 @@ as $$
 declare
   v_user_active boolean;
   v_tx public.payment_transactions%rowtype;
-  v_price_paise integer;
+  v_existing public.subscriptions%rowtype;
   v_clean_sub_id text;
+  v_clean_status text;
+  v_target_status text;
+  v_revoke_reason text;
+  v_effective_tx_id uuid;
+  v_effective_start timestamptz;
+  v_effective_end timestamptz;
+  v_effective_auto_renew boolean;
   v_result public.subscriptions%rowtype;
 begin
   v_clean_sub_id := nullif(btrim(coalesce(p_provider_subscription_id, '')), '');
+  v_clean_status := lower(btrim(coalesce(p_status, '')));
+
   if p_user_id is null
      or v_clean_sub_id is null
-     or nullif(btrim(coalesce(p_plan_code, '')), '') is null
-     or p_period_start is null
-     or p_period_end is null then
-    raise exception 'user_id, plan_code, provider_subscription_id, period_start, and period_end are required';
+     or v_clean_status = '' then
+    raise exception 'user_id, provider_subscription_id, and status are required';
   end if;
 
-  if p_period_end <= p_period_start then
-    raise exception 'Subscription current_period_end must be greater than current_period_start';
+  -- Require exact monthly membership plan code
+  if p_plan_code is distinct from 'reelgatha_premium_monthly_699' then
+    raise exception 'Invalid plan_code: expected reelgatha_premium_monthly_699, got %',
+      coalesce(p_plan_code, '<null>');
   end if;
+
+  if p_provider not in ('google_play', 'revenuecat') then
+    raise exception 'Unsupported provider: %', coalesce(p_provider, '<null>');
+  end if;
+
+  if v_clean_status not in (
+    'active',
+    'grace_period',
+    'cancelled',
+    'expired',
+    'refunded',
+    'chargeback',
+    'paused'
+  ) then
+    raise exception 'Invalid subscription sync status: %', v_clean_status;
+  end if;
+
+  v_target_status := case
+    when v_clean_status = 'chargeback' then 'refunded'
+    else v_clean_status
+  end;
+  v_revoke_reason := case
+    when v_clean_status in ('refunded', 'chargeback') then v_clean_status
+    else null
+  end;
 
   select p.is_active
     into v_user_active
@@ -232,13 +335,130 @@ begin
     raise exception 'User profile % not found or inactive', p_user_id;
   end if;
 
-  v_price_paise := case
-    when p_plan_code = 'reelgatha_premium_monthly_699' then 69900
-    else null
-  end;
+  select *
+    into v_existing
+  from public.subscriptions
+  where provider_subscription_id = v_clean_sub_id
+  for update;
 
-  if p_status in ('active', 'grace_period') and p_transaction_id is null then
-    raise exception 'Verified payment transaction_id is required before activating membership';
+  if not found then
+    -- Brand-new subscription must be backed by a verified ₹699 payment transaction
+    -- and cannot be born in cancelled, expired, paused, or refunded state.
+    if v_target_status not in ('active', 'grace_period') then
+      raise exception 'Forbidden: cannot create a subscription with status % without an existing verified subscription',
+        v_target_status;
+    end if;
+
+    if p_transaction_id is null then
+      raise exception 'Verified payment transaction_id is required before creating membership';
+    end if;
+
+    if p_period_start is null or p_period_end is null or p_period_end <= p_period_start then
+      raise exception 'Valid current_period_start and current_period_end (> start) are required';
+    end if;
+
+    select *
+      into v_tx
+    from public.payment_transactions
+    where id = p_transaction_id
+    for update;
+
+    if not found then
+      raise exception 'Payment transaction % not found', p_transaction_id;
+    end if;
+
+    if v_tx.user_id <> p_user_id then
+      raise exception 'Transaction ownership mismatch';
+    end if;
+
+    if v_tx.provider is distinct from p_provider then
+      raise exception 'Provider mismatch: subscription provider % does not match transaction provider %',
+        p_provider, v_tx.provider;
+    end if;
+
+    if v_tx.transaction_type not in ('subscription_initial', 'subscription_renewal') then
+      raise exception 'Forbidden: transaction % of type % cannot activate ₹699 membership',
+        p_transaction_id, v_tx.transaction_type;
+    end if;
+
+    if v_tx.series_id is not null then
+      raise exception 'Forbidden: transaction % binds a single series and cannot activate membership',
+        p_transaction_id;
+    end if;
+
+    if v_tx.currency is distinct from 'INR' then
+      raise exception 'Invalid subscription currency: expected INR, got %', coalesce(v_tx.currency, '<null>');
+    end if;
+
+    if v_tx.amount_paise is distinct from 69900 then
+      raise exception 'Membership payment amount mismatch: expected 69900 paise (₹699), got %', v_tx.amount_paise;
+    end if;
+
+    if v_tx.status <> 'verified' then
+      raise exception 'Payment transaction % must be verified before activating membership', p_transaction_id;
+    end if;
+
+    insert into public.subscriptions (
+      user_id,
+      plan_code,
+      provider,
+      provider_subscription_id,
+      latest_transaction_id,
+      status,
+      price_paise,
+      currency,
+      benefits_json,
+      current_period_start,
+      current_period_end,
+      auto_renew,
+      cancelled_at,
+      revoked_at,
+      revoke_reason
+    )
+    values (
+      p_user_id,
+      'reelgatha_premium_monthly_699',
+      p_provider,
+      v_clean_sub_id,
+      p_transaction_id,
+      v_target_status,
+      69900,
+      'INR',
+      coalesce(
+        p_benefits_json,
+        '{"ad_free": true, "premium_series": true, "premium_episodes": true, "exclusive_content": true}'::jsonb
+      ),
+      p_period_start,
+      p_period_end,
+      coalesce(p_auto_renew, true),
+      null,
+      null,
+      null
+    )
+    returning * into v_result;
+
+    return v_result;
+  end if;
+
+  -- Existing subscription path: enforce ownership, provider match, and valid transitions
+  if v_existing.user_id <> p_user_id then
+    raise exception 'Subscription ownership mismatch';
+  end if;
+
+  if v_existing.provider is distinct from p_provider then
+    raise exception 'Provider mismatch: subscription belongs to %, got %', v_existing.provider, p_provider;
+  end if;
+
+  if v_existing.status = 'refunded' and v_target_status <> 'refunded' then
+    raise exception 'Forbidden: refunded subscription cannot transition to %', v_target_status;
+  end if;
+
+  if v_existing.status = 'expired' and v_target_status in ('cancelled', 'paused') then
+    raise exception 'Forbidden: expired subscription cannot transition to %', v_target_status;
+  end if;
+
+  if v_existing.status = 'cancelled' and v_target_status = 'paused' then
+    raise exception 'Forbidden: cancelled subscription cannot transition to paused';
   end if;
 
   if p_transaction_id is not null then
@@ -256,86 +476,125 @@ begin
       raise exception 'Transaction ownership mismatch';
     end if;
 
+    if v_tx.provider is distinct from p_provider then
+      raise exception 'Provider mismatch: subscription provider % does not match transaction provider %',
+        p_provider, v_tx.provider;
+    end if;
+
     if v_tx.transaction_type not in ('subscription_initial', 'subscription_renewal') then
-      raise exception 'Transaction % of type % cannot grant membership', p_transaction_id, v_tx.transaction_type;
+      raise exception 'Forbidden: transaction % of type % cannot grant membership',
+        p_transaction_id, v_tx.transaction_type;
+    end if;
+
+    if v_tx.series_id is not null then
+      raise exception 'Forbidden: single-series transaction % cannot update membership', p_transaction_id;
     end if;
 
     if v_tx.currency is distinct from 'INR' then
       raise exception 'Invalid subscription currency: expected INR, got %', coalesce(v_tx.currency, '<null>');
     end if;
 
-    v_price_paise := coalesce(v_price_paise, v_tx.amount_paise);
-
-    if p_status in ('active', 'grace_period') and v_tx.status <> 'verified' then
-      raise exception 'Payment transaction % must be verified before activating membership', p_transaction_id;
+    if v_tx.amount_paise is distinct from 69900 then
+      raise exception 'Membership payment amount mismatch: expected 69900 paise (₹699), got %', v_tx.amount_paise;
     end if;
 
-    if p_status in ('active', 'grace_period') and v_tx.amount_paise is distinct from v_price_paise then
-      raise exception 'Membership payment amount mismatch: expected % paise, got %', v_price_paise, v_tx.amount_paise;
-    end if;
+    v_effective_tx_id := p_transaction_id;
   else
-    v_price_paise := coalesce(v_price_paise, 69900);
+    v_effective_tx_id := v_existing.latest_transaction_id;
   end if;
 
-  insert into public.subscriptions (
-    user_id,
-    plan_code,
-    provider,
-    provider_subscription_id,
-    latest_transaction_id,
-    status,
-    price_paise,
-    currency,
-    benefits_json,
-    current_period_start,
-    current_period_end,
-    auto_renew,
-    cancelled_at,
-    revoked_at,
-    revoke_reason
-  )
-  values (
-    p_user_id,
-    p_plan_code,
-    p_provider,
-    v_clean_sub_id,
-    p_transaction_id,
-    p_status,
-    v_price_paise,
-    'INR',
-    coalesce(
-      p_benefits_json,
-      '{"ad_free": true, "premium_series": true, "premium_episodes": true, "exclusive_content": true}'::jsonb
-    ),
-    p_period_start,
-    p_period_end,
-    case when p_status in ('cancelled', 'refunded', 'expired') then false else coalesce(p_auto_renew, true) end,
-    case when p_status = 'cancelled' then now() else null end,
-    case when p_status = 'refunded' then now() else null end,
-    case when p_status = 'refunded' then 'refunded' else null end
-  )
-  on conflict (provider_subscription_id) do update
-  set plan_code = excluded.plan_code,
-      latest_transaction_id = coalesce(excluded.latest_transaction_id, public.subscriptions.latest_transaction_id),
-      status = excluded.status,
-      price_paise = excluded.price_paise,
-      benefits_json = excluded.benefits_json,
-      current_period_start = excluded.current_period_start,
-      current_period_end = excluded.current_period_end,
-      auto_renew = excluded.auto_renew,
+  if v_effective_tx_id is null then
+    raise exception 'Forbidden: subscription has no verified transaction history';
+  end if;
+
+  -- Active/grace_period transitions and any extension beyond current_period_end
+  -- require an explicit verified transaction.
+  if v_target_status in ('active', 'grace_period') then
+    if p_transaction_id is not null then
+      if v_tx.status <> 'verified' then
+        raise exception 'Payment transaction % must be verified before activating/renewing membership', p_transaction_id;
+      end if;
+    else
+      select *
+        into v_tx
+      from public.payment_transactions
+      where id = v_effective_tx_id;
+
+      if not found or v_tx.status <> 'verified' then
+        raise exception 'Existing transaction % is not verified', v_effective_tx_id;
+      end if;
+    end if;
+
+    if p_period_start is not null and p_period_end is not null then
+      if p_period_end <= p_period_start then
+        raise exception 'Subscription current_period_end must be greater than current_period_start';
+      end if;
+      v_effective_start := p_period_start;
+      v_effective_end := p_period_end;
+    else
+      v_effective_start := v_existing.current_period_start;
+      v_effective_end := v_existing.current_period_end;
+    end if;
+
+    -- Require a new verified transaction if reactivating from terminal/non-active states
+    -- or extending the billing period beyond the already-paid period_end.
+    if (
+      v_existing.status in ('cancelled', 'expired', 'paused')
+      or v_effective_end > v_existing.current_period_end
+    ) and (
+      p_transaction_id is null or p_transaction_id = v_existing.latest_transaction_id
+    ) then
+      raise exception 'Forbidden: reactivating or extending membership requires a new verified payment transaction';
+    end if;
+
+    v_effective_auto_renew := coalesce(p_auto_renew, true);
+  else
+    -- Voluntary cancellation, expiration, pause, or refund/chargeback preserves
+    -- the already-paid billing window (cannot extend current_period_end).
+    v_effective_start := v_existing.current_period_start;
+    v_effective_end := v_existing.current_period_end;
+
+    -- Verify underlying payment wasn't unpaid/pending if entering cancelled state
+    if v_target_status = 'cancelled' then
+      select *
+        into v_tx
+      from public.payment_transactions
+      where id = v_effective_tx_id;
+
+      if not found or v_tx.status <> 'verified' then
+        raise exception 'Forbidden: cannot cancel unverified subscription without verified payment history';
+      end if;
+    end if;
+
+    v_effective_auto_renew := case
+      when v_target_status in ('cancelled', 'expired', 'refunded') then false
+      else coalesce(p_auto_renew, false)
+    end;
+  end if;
+
+  update public.subscriptions
+  set plan_code = 'reelgatha_premium_monthly_699',
+      latest_transaction_id = v_effective_tx_id,
+      status = v_target_status,
+      price_paise = 69900,
+      benefits_json = coalesce(p_benefits_json, v_existing.benefits_json),
+      current_period_start = v_effective_start,
+      current_period_end = v_effective_end,
+      auto_renew = v_effective_auto_renew,
       cancelled_at = case
-        when excluded.status = 'cancelled' then coalesce(public.subscriptions.cancelled_at, now())
-        when excluded.status = 'active' then null
-        else public.subscriptions.cancelled_at
+        when v_target_status = 'cancelled' then coalesce(v_existing.cancelled_at, now())
+        when v_target_status = 'active' then null
+        else v_existing.cancelled_at
       end,
       revoked_at = case
-        when excluded.status = 'refunded' then coalesce(public.subscriptions.revoked_at, now())
-        else public.subscriptions.revoked_at
+        when v_target_status = 'refunded' then coalesce(v_existing.revoked_at, now())
+        else v_existing.revoked_at
       end,
       revoke_reason = case
-        when excluded.status = 'refunded' then coalesce(public.subscriptions.revoke_reason, 'refunded')
-        else public.subscriptions.revoke_reason
+        when v_target_status = 'refunded' then coalesce(v_existing.revoke_reason, v_revoke_reason, 'refunded')
+        else v_existing.revoke_reason
       end
+  where id = v_existing.id
   returning * into v_result;
 
   return v_result;
@@ -347,7 +606,7 @@ grant execute on function public.sync_subscription_server(uuid, uuid, text, text
 
 -- Updates authoritative episode entitlement check to enforce:
 --   1. Free episodes (first 6 unless premium_only; accessible to Guests p_user_id IS NULL)
---   2. Active ₹699 membership (respecting revoked_at and benefits_json flags)
+--   2. Active verified ₹699 membership (respecting plan_code, provider match, revoked_at, and benefits_json)
 --   3. Active 24h ₹2 series purchase (non-premium-only series/episodes)
 --   4. Existing rewarded-ad episode unlock (non-premium-only series/episodes)
 --   5. Locked
@@ -423,15 +682,26 @@ begin
     return;
   end if;
 
-  -- Priority 2: Active optional ₹699 membership (respects expiry, revocation, and benefits_json)
+  -- Priority 2: Active verified ₹699 membership (cancelled retains access only until paid current_period_end)
   select s.current_period_end
     into v_sub_end
   from public.subscriptions s
+  join public.payment_transactions pt on pt.id = s.latest_transaction_id
   where s.user_id = p_user_id
+    and s.plan_code = 'reelgatha_premium_monthly_699'
+    and s.price_paise = 69900
+    and s.currency = 'INR'
     and s.revoked_at is null
     and s.status in ('active', 'grace_period', 'cancelled')
     and s.current_period_start <= now()
     and s.current_period_end > now()
+    and pt.user_id = s.user_id
+    and pt.provider = s.provider
+    and pt.transaction_type in ('subscription_initial', 'subscription_renewal')
+    and pt.currency = 'INR'
+    and pt.amount_paise = 69900
+    and pt.series_id is null
+    and pt.status = 'verified'
     and coalesce((s.benefits_json ->> 'premium_episodes')::boolean, false) = true
     and (
       not v_series.is_premium_only
@@ -533,7 +803,8 @@ revoke all on function public.expire_lapsed_entitlements_server() from public, a
 grant execute on function public.expire_lapsed_entitlements_server() to service_role;
 
 -- Safe caller-scoped monetization snapshot for authenticated mobile UI hydration.
--- Strictly uses auth.uid(); returns NULL when unauthenticated (Guest Mode).
+-- Strictly uses auth.uid(); returns NULL when unauthenticated (Guest Mode) and only
+-- includes verified ₹699 memberships and verified active 24h passes.
 create or replace function public.get_my_monetization_state()
 returns jsonb
 language sql
@@ -562,7 +833,16 @@ as $$
             s.auto_renew,
             s.cancelled_at
           from public.subscriptions s
+          join public.payment_transactions pt on pt.id = s.latest_transaction_id
           where s.user_id = auth.uid()
+            and s.plan_code = 'reelgatha_premium_monthly_699'
+            and s.price_paise = 69900
+            and pt.user_id = s.user_id
+            and pt.provider = s.provider
+            and pt.transaction_type in ('subscription_initial', 'subscription_renewal')
+            and pt.amount_paise = 69900
+            and pt.currency = 'INR'
+            and pt.status = 'verified'
           order by s.current_period_end desc
           limit 1
         ) sub_row

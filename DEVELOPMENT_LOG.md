@@ -166,3 +166,16 @@
 - Added typed monetization domain models (`SeriesPassModel`, `MembershipSubscriptionModel`, `DailyAdQuotaState`), time-bound entitlement priority (`Free -> Active ₹699 Membership -> Active 24h ₹2 Pass -> Rewarded-Ad Unlock -> Locked`), fail-closed Play Billing & AdMob SSV verification contracts, and `ReelGathaAppState` server-verified monetization guards.
 - Updated `MembershipScreen`, `MonetizationInfoCard`, `EpisodeTile`, `SeriesDetailsScreen`, `EpisodeListScreen`, `UnlockOptionsSheet`, `PaymentStatusScreen`, `HomeScreen` (ad-free hiding for members), `HelpSupportScreen`, and notification promo copy cleanly.
 - Updated static SQL validator (`supabase/scripts/validate_migration.py`), `DATABASE_SCHEMA.md`, `SUPABASE_MIGRATION_AUDIT_REPORT.md`, and added `mobile/test/monetization_system_test.dart`.
+
+
+---
+
+## Entry 009 — Migration 0002 Subscription State-Machine & Provider Hardening
+
+**What changed:**
+- Hardened `supabase/migrations/202612290002_monetization_membership_hardening.sql` (`guard_subscription_integrity`, `sync_subscription_server`, `has_active_membership`, `check_episode_entitlement_server`, `get_my_monetization_state`):
+  - Blocked creating a `'cancelled'` (or `'expired'` / `'paused'` / `'refunded'`) subscription without an existing verified subscription & verified `payment_transactions` row.
+  - Locked cancelled/expired/paused transitions to the already-paid `current_period_end` (`cancelled` retains access only until paid `current_period_end`; cannot extend without a new verified renewal transaction).
+  - Enforced exact `plan_code = 'reelgatha_premium_monthly_699'`, `69900` paise (`₹699`), `INR` currency, and `subscription.provider = payment_transactions.provider`.
+  - Validated legal subscription status transitions and rejected `series_purchase` (₹2) transactions across trigger, sync RPC, and entitlement checks.
+- Extended `supabase/scripts/validate_migration.py`, `DATABASE_SCHEMA.md`, and `SUPABASE_MIGRATION_AUDIT_REPORT.md`. `supabase/migrations/202612290001_initial_schema.sql` remains unmodified.
