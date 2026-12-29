@@ -4,12 +4,15 @@ import 'package:reelgatha/app/theme/app_theme.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
 import 'package:reelgatha/features/auth/login_screen.dart';
 import 'package:reelgatha/features/feed/vertical_feed_screen.dart';
+import 'package:reelgatha/features/history/watch_history_screen.dart';
 import 'package:reelgatha/features/home/home_screen.dart';
 import 'package:reelgatha/features/monetization/membership_screen.dart';
+import 'package:reelgatha/features/monetization/purchase_history_screen.dart';
 import 'package:reelgatha/features/onboarding/onboarding_screen.dart';
 import 'package:reelgatha/features/profile/profile_screen.dart';
 import 'package:reelgatha/features/search/search_screen.dart';
 import 'package:reelgatha/features/settings/settings_screen.dart';
+import 'package:reelgatha/features/shell/main_shell_screen.dart';
 
 /// Verifies key OTT screens render cleanly with zero RenderFlex overflows across
 /// small phones (320x568), standard phones (390x844), large phones (430x932),
@@ -37,6 +40,9 @@ void main() {
         HomeScreen(appState: appState),
         VerticalFeedScreen(appState: appState, isActiveTab: true),
         SearchScreen(appState: appState),
+        MainShellScreen(appState: appState, initialIndex: 3),
+        WatchHistoryScreen(appState: appState),
+        PurchaseHistoryScreen(appState: appState),
         ProfileScreen(appState: appState),
         MembershipScreen(appState: appState),
         SettingsScreen(appState: appState),

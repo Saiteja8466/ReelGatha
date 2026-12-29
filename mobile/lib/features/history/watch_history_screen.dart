@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/theme/app_colors.dart';
 import 'package:reelgatha/core/widgets/cinematic_empty_state.dart';
 import 'package:reelgatha/core/widgets/drama_poster_art.dart';
+import 'package:reelgatha/core/widgets/guest_auth_prompt.dart';
 import 'package:reelgatha/data/models/episode_model.dart';
 import 'package:reelgatha/data/models/series_model.dart';
 import 'package:reelgatha/data/models/watch_progress_model.dart';
@@ -85,7 +86,7 @@ class WatchHistoryScreen extends StatelessWidget {
           appBar: AppBar(
             title: const Text('Watch History'),
             actions: [
-              if (history.isNotEmpty)
+              if (!appState.isGuest && history.isNotEmpty)
                 TextButton(
                   onPressed: () => _confirmClear(context),
                   child: const Text(
@@ -95,7 +96,13 @@ class WatchHistoryScreen extends StatelessWidget {
                 ),
             ],
           ),
-          body: history.isEmpty
+          body: appState.isGuest
+              ? GuestRestrictedPlaceholder(
+                  appState: appState,
+                  feature: GuestRestrictedFeature.watchHistory,
+                  onContinueBrowsing: () => Navigator.of(context).pop(),
+                )
+              : history.isEmpty
               ? const CinematicEmptyState(
                   icon: Icons.history_rounded,
                   title: 'No Watch History Yet',

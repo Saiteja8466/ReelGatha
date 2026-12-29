@@ -81,6 +81,7 @@ class _LoginScreenState extends State<LoginScreen> {
     if (widget.popOnSuccess) {
       Navigator.of(context).pop(false);
     } else {
+      widget.appState.enterGuestMode();
       Navigator.of(context).pushReplacement(
         MaterialPageRoute<void>(
           builder: (_) => MainShellScreen(appState: widget.appState),
@@ -196,15 +197,20 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 10),
                     OutlinedButton.icon(
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
+                      onPressed: () async {
+                        final ok = await Navigator.of(context).push<bool>(
+                          MaterialPageRoute<bool>(
                             builder: (_) => OtpVerificationScreen(
                               appState: widget.appState,
                               popOnSuccess: widget.popOnSuccess,
                             ),
                           ),
                         );
+                        if (widget.popOnSuccess &&
+                            (ok == true || widget.appState.isAuthenticated) &&
+                            context.mounted) {
+                          Navigator.of(context).pop(true);
+                        }
                       },
                       icon: const Icon(Icons.sms_outlined, size: 18),
                       label: const Text('Sign In with OTP'),
@@ -234,15 +240,21 @@ class _LoginScreenState extends State<LoginScreen> {
                           style: Theme.of(context).textTheme.bodyMedium,
                         ),
                         TextButton(
-                          onPressed: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute<void>(
+                          onPressed: () async {
+                            final ok = await Navigator.of(context).push<bool>(
+                              MaterialPageRoute<bool>(
                                 builder: (_) => RegisterScreen(
                                   appState: widget.appState,
                                   popOnSuccess: widget.popOnSuccess,
                                 ),
                               ),
                             );
+                            if (widget.popOnSuccess &&
+                                (ok == true ||
+                                    widget.appState.isAuthenticated) &&
+                                context.mounted) {
+                              Navigator.of(context).pop(true);
+                            }
                           },
                           child: const Text(
                             'Create Account',

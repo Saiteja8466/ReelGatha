@@ -4,6 +4,7 @@ import 'package:reelgatha/core/constants/app_strings.dart';
 import 'package:reelgatha/core/widgets/cinematic_error_state.dart';
 import 'package:reelgatha/core/widgets/cinematic_loader.dart';
 import 'package:reelgatha/core/widgets/drama_poster_art.dart';
+import 'package:reelgatha/core/widgets/guest_auth_prompt.dart';
 import 'package:reelgatha/core/widgets/responsive_center.dart';
 import 'package:reelgatha/data/models/episode_model.dart';
 import 'package:reelgatha/data/models/series_model.dart';
@@ -88,6 +89,7 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
         context,
         series: widget.series,
         episode: episode,
+        appState: widget.appState,
       );
       return;
     }
@@ -343,7 +345,15 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
                         ),
                         const SizedBox(width: 12),
                         OutlinedButton.icon(
-                          onPressed: () {
+                          onPressed: () async {
+                            if (widget.appState.isGuest) {
+                              final signedIn = await showGuestAuthPrompt(
+                                context,
+                                appState: widget.appState,
+                                feature: GuestRestrictedFeature.watchlist,
+                              );
+                              if (!signedIn || !context.mounted) return;
+                            }
                             widget.appState.toggleWatchlist(widget.series.id);
                             final savedNow = widget.appState.isInWatchlist(
                               widget.series.id,

@@ -1,10 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/theme/app_colors.dart';
 import 'package:reelgatha/core/widgets/drama_poster_art.dart';
+import 'package:reelgatha/core/widgets/guest_auth_prompt.dart';
 import 'package:reelgatha/data/models/episode_model.dart';
 import 'package:reelgatha/data/models/series_model.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
+import 'package:reelgatha/domain/monetization/entitlement_evaluator.dart';
 import 'package:reelgatha/features/episodes/episode_list_screen.dart';
+import 'package:reelgatha/features/episodes/widgets/unlock_options_sheet.dart';
 import 'package:reelgatha/features/player/video_player_screen.dart';
 import 'package:reelgatha/features/series/series_details_screen.dart';
 
@@ -43,6 +46,17 @@ class _VerticalFeedScreenState extends State<VerticalFeedScreen> {
     if (!mounted || page.items.isEmpty) return;
 
     final EpisodeModel ep1 = page.items.first;
+    final status = widget.appState.evaluateEpisodeEntitlement(series, ep1);
+    if (!EntitlementEvaluator.isUnlocked(status)) {
+      showUnlockOptionsSheet(
+        context,
+        series: series,
+        episode: ep1,
+        appState: widget.appState,
+      );
+      return;
+    }
+
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => VideoPlayerScreen(
@@ -225,8 +239,17 @@ class _VerticalFeedScreenState extends State<VerticalFeedScreen> {
                               : Icons.bookmark_border_rounded,
                           label: inWatchlist ? 'Saved' : 'Save',
                           highlight: inWatchlist,
-                          onTap: () =>
-                              widget.appState.toggleWatchlist(series.id),
+                          onTap: () async {
+                            if (widget.appState.isGuest) {
+                              final signedIn = await showGuestAuthPrompt(
+                                context,
+                                appState: widget.appState,
+                                feature: GuestRestrictedFeature.watchlist,
+                              );
+                              if (!signedIn || !context.mounted) return;
+                            }
+                            widget.appState.toggleWatchlist(series.id);
+                          },
                         ),
                         const SizedBox(height: 12),
                         _FeedActionIcon(

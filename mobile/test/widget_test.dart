@@ -41,6 +41,7 @@ void main() {
 
     expect(find.byType(OnboardingScreen), findsOneWidget);
     expect(find.text('Binge Short Indian Dramas Anywhere'), findsOneWidget);
+    expect(find.text('Watch as Guest'), findsOneWidget);
 
     // Step through slides 1 -> 2 -> 3 -> 4
     await tester.tap(find.text('Next'));
@@ -55,11 +56,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Pick Your Favourite Genres'), findsOneWidget);
 
-    await tester.tap(find.text('Get Started Free'));
+    await tester.tap(find.text('Watch as Guest'));
     await tester.pumpAndSettle();
 
     expect(appState.hasCompletedOnboarding, isTrue);
-    expect(find.text('Continue Watching'), findsOneWidget);
+    expect(appState.isGuest, isTrue);
+    expect(find.text('Continue Watching'), findsNothing);
+    expect(find.textContaining('GUEST MODE'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Popular Dramas'),
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Popular Dramas'), findsOneWidget);
   });
 
   testWidgets('Series Details -> Episode List -> Video Player & Locked Gate', (
@@ -202,6 +211,10 @@ void main() {
     WidgetTester tester,
   ) async {
     final appState = ReelGathaAppState();
+    await appState.signInPreview(
+      email: 'viewer@reelgatha.in',
+      password: 'password123',
+    );
 
     // Search suggestions & live query
     await tester.pumpWidget(

@@ -113,29 +113,34 @@ class _EpisodeListScreenState extends State<EpisodeListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final seriesTitle = widget.series.localizedTitle(
-      widget.appState.languageCode,
-    );
+    return ListenableBuilder(
+      listenable: widget.appState,
+      builder: (context, _) {
+        final seriesTitle = widget.series.localizedTitle(
+          widget.appState.languageCode,
+        );
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              seriesTitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.titleMedium,
+        return Scaffold(
+          appBar: AppBar(
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  seriesTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                Text(
+                  'Episodes • Ep 1–${widget.series.freeEpisodesCount} Free',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
             ),
-            Text(
-              'Episodes • Ep 1–${widget.series.freeEpisodesCount} Free',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
-        ),
-      ),
-      body: _buildBody(),
+          ),
+          body: _buildBody(),
+        );
+      },
     );
   }
 
@@ -259,6 +264,7 @@ class _EpisodeListScreenState extends State<EpisodeListScreen> {
                         context,
                         series: widget.series,
                         episode: episode,
+                        appState: widget.appState,
                       );
                     }
                   },

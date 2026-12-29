@@ -137,3 +137,21 @@
   2. `payment_transactions.currency = 'INR'`.
   3. `payment_transactions.amount_paise = series.series_price_paise`.
 - Extended `supabase/scripts/validate_migration.py` to assert all three checks exist and execute strictly prior to `INSERT INTO public.series_purchases`.
+
+
+---
+
+## Entry 007 — Guest Mode Implementation & Automated Verification
+
+**What changed:**
+- Added session-scoped `enterGuestMode()` and `isGuest` / `isAuthenticated` / `isGuestSession` state in `mobile/lib/data/repositories/catalog_repository.dart`, keeping account watchlist and watch history inaccessible and unpopulated for guests without creating any fake auth session.
+- Updated `EntitlementEvaluator.evaluate` (`mobile/lib/domain/monetization/entitlement_evaluator.dart`) and `VideoStreamRepository.resolvePlayback` (`mobile/lib/data/repositories/service_contracts.dart`) so guests can access verified free episodes (1–6) without login while non-free/locked playback fails closed (`StateError`) without bypassing server-side checks.
+- Created reusable `showGuestAuthPrompt()` and `GuestRestrictedPlaceholder` in `mobile/lib/core/widgets/guest_auth_prompt.dart` offering `Login`, `Create Account`, and `Continue Browsing` actions with feature-specific explanations.
+- Added prominent **Watch as Guest** actions in `mobile/lib/features/onboarding/onboarding_screen.dart` while keeping existing Login, Registration, Forgot Password, and OTP screens intact (including return-value propagation for nested `popOnSuccess` flows).
+- Enforced Guest restrictions across `home_screen.dart`, `main_shell_screen.dart`, `series_details_screen.dart`, `episode_list_screen.dart`, `unlock_options_sheet.dart`, `video_player_screen.dart`, `vertical_feed_screen.dart`, `watch_history_screen.dart`, `membership_screen.dart`, `purchase_history_screen.dart`, `profile_screen.dart`, `edit_profile_screen.dart`, and `settings_screen.dart`.
+- Added unit, widget, and multi-viewport responsive tests across `guest_mode_test.dart`, `entitlement_evaluator_test.dart`, `catalog_repository_test.dart`, `responsive_layouts_test.dart`, and `widget_test.dart`.
+
+**Verification status:**
+- `flutter analyze` inside `mobile/`: `No issues found!`.
+- `flutter test` inside `mobile/`: **25/25 tests passed** across all 5 test suites.
+- No live Supabase SQL or cloud streaming endpoints executed.

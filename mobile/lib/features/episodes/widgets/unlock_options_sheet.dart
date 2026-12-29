@@ -1,8 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/theme/app_colors.dart';
 import 'package:reelgatha/core/constants/app_constants.dart';
+import 'package:reelgatha/core/widgets/guest_auth_prompt.dart';
 import 'package:reelgatha/data/models/episode_model.dart';
 import 'package:reelgatha/data/models/series_model.dart';
+import 'package:reelgatha/data/repositories/catalog_repository.dart';
+import 'package:reelgatha/features/auth/login_screen.dart';
+import 'package:reelgatha/features/auth/register_screen.dart';
 
 /// Shows a Phase 1 episode preview modal for free episodes before Phase 4 video player wiring.
 void showEpisodePreviewModal(
@@ -108,11 +112,12 @@ void showEpisodePreviewModal(
   );
 }
 
-/// Shows transparent Phase 5 unlock options without simulating fake payments or fake ad rewards.
+/// Shows unlock options for locked episodes, requiring authentication when in Guest Mode.
 void showUnlockOptionsSheet(
   BuildContext context, {
   required SeriesModel series,
   required EpisodeModel episode,
+  required ReelGathaAppState appState,
 }) {
   showModalBottomSheet<void>(
     context: context,
@@ -122,79 +127,198 @@ void showUnlockOptionsSheet(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
     builder: (sheetContext) {
-      return SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+      Future<void> promptGuestForFeature(
+        GuestRestrictedFeature feature,
+      ) async {
+        await showGuestAuthPrompt(
+          sheetContext,
+          appState: appState,
+          feature: feature,
+        );
+        if (appState.isAuthenticated && sheetContext.mounted) {
+          Navigator.of(sheetContext).pop();
+        }
+      }
+
+      return ListenableBuilder(
+        listenable: appState,
+        builder: (context, _) {
+          final isGuest = appState.isGuest;
+
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Icon(
-                    Icons.lock_outline_rounded,
-                    color: AppColors.goldBright,
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.lock_outline_rounded,
+                        color: AppColors.goldBright,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Unlock ${episode.title}',
+                          style: Theme.of(sheetContext).textTheme.titleLarge,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Close',
+                        onPressed: () => Navigator.of(sheetContext).pop(),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Unlock ${episode.title}',
-                      style: Theme.of(sheetContext).textTheme.titleLarge,
+                  const SizedBox(height: 6),
+                  Text(
+                    'Episodes 1–${series.freeEpisodesCount} are free for everyone. Episode ${episode.episodeNumber} requires one of the verified unlock options below:',
+                    style: Theme.of(sheetContext).textTheme.bodyMedium,
+                  ),
+                  if (isGuest) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppColors.goldSurface,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppColors.goldBorder),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Text(
+                            'ACCOUNT REQUIRED IN GUEST MODE',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.7,
+                              color: AppColors.goldBright,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Sign in or create a free account to claim rewarded-ad unlocks, purchase a ₹${series.seriesPriceInr} 24-hour series pass, or subscribe to Premium.',
+                            style: Theme.of(sheetContext).textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: ElevatedButton(
+                                  onPressed: () async {
+                                    final ok = await Navigator.of(sheetContext)
+                                        .push<bool>(
+                                          MaterialPageRoute<bool>(
+                                            builder: (_) => LoginScreen(
+                                              appState: appState,
+                                              popOnSuccess: true,
+                                            ),
+                                          ),
+                                        );
+                                    if ((ok == true ||
+                                            appState.isAuthenticated) &&
+                                        sheetContext.mounted) {
+                                      Navigator.of(sheetContext).pop();
+                                    }
+                                  },
+                                  child: const Text('Login'),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: () async {
+                                    final ok = await Navigator.of(sheetContext)
+                                        .push<bool>(
+                                          MaterialPageRoute<bool>(
+                                            builder: (_) => RegisterScreen(
+                                              appState: appState,
+                                              popOnSuccess: true,
+                                            ),
+                                          ),
+                                        );
+                                    if ((ok == true ||
+                                            appState.isAuthenticated) &&
+                                        sheetContext.mounted) {
+                                      Navigator.of(sheetContext).pop();
+                                    }
+                                  },
+                                  child: const Text('Create Account'),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          TextButton(
+                            onPressed: () => Navigator.of(sheetContext).pop(),
+                            child: const Text(
+                              'Continue Browsing',
+                              style: TextStyle(color: AppColors.textSecondary),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  _OptionCard(
+                    icon: Icons.ondemand_video_rounded,
+                    title: 'Watch Ad to Unlock (Free)',
+                    subtitle:
+                        '1 completed rewarded ad = 1 episode permanently unlocked. Up to ${AppConstants.maxRewardedAdsPerDay}/day (resets midnight IST).',
+                    badge: isGuest ? 'SIGN IN' : 'PHASE 5 ADMOB',
+                    onTap: () => promptGuestForFeature(
+                      GuestRestrictedFeature.rewardedAdUnlock,
                     ),
                   ),
-                  IconButton(
-                    onPressed: () => Navigator.of(sheetContext).pop(),
-                    icon: const Icon(Icons.close_rounded),
+                  const SizedBox(height: 10),
+                  _OptionCard(
+                    icon: Icons.workspace_premium_rounded,
+                    title:
+                        'Unlock All ${series.totalEpisodes} Episodes — ₹${series.seriesPriceInr}',
+                    subtitle:
+                        '24-hour series pass for all episodes of this drama. Verified server-side; never enrolls into a subscription.',
+                    badge: isGuest ? 'SIGN IN' : 'PLAY BILLING',
+                    onTap: () => promptGuestForFeature(
+                      GuestRestrictedFeature.seriesPurchase,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _OptionCard(
+                    icon: Icons.diamond_outlined,
+                    title:
+                        'Premium Membership — ₹${AppConstants.monthlyMembershipPriceInr}/month',
+                    subtitle:
+                        'Optional monthly plan with ad-free viewing & exclusive series. Cancel anytime.',
+                    badge: isGuest ? 'SIGN IN' : 'OPTIONAL',
+                    onTap: () => promptGuestForFeature(
+                      GuestRestrictedFeature.membership,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.obsidian,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.borderSubtle),
+                    ),
+                    child: Text(
+                      isGuest
+                          ? 'Guest viewers can watch episodes 1–${series.freeEpisodesCount} free without creating an account.'
+                          : 'Notice: Play Billing and rewarded ads remain disabled until backend verification activates in Phase 5.',
+                      style: Theme.of(sheetContext).textTheme.bodySmall,
+                    ),
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
-              Text(
-                'Episodes 1–${series.freeEpisodesCount} are free. Choose how you want to unlock Episode ${episode.episodeNumber} once backend verification is connected in Phase 5:',
-                style: Theme.of(sheetContext).textTheme.bodyMedium,
-              ),
-              const SizedBox(height: 16),
-              _OptionCard(
-                icon: Icons.ondemand_video_rounded,
-                title: 'Watch Ad to Unlock (Free)',
-                subtitle:
-                    '1 completed rewarded ad = 1 episode permanently unlocked. Up to ${AppConstants.maxRewardedAdsPerDay}/day (resets midnight IST).',
-                badge: 'PHASE 5 ADMOB',
-              ),
-              const SizedBox(height: 10),
-              _OptionCard(
-                icon: Icons.workspace_premium_rounded,
-                title: 'Unlock All ${series.totalEpisodes} Episodes — ₹${series.seriesPriceInr}',
-                subtitle:
-                    'One-time purchase for this series. Permanent access; never enrolls into a subscription.',
-                badge: 'PLAY BILLING',
-              ),
-              const SizedBox(height: 10),
-              _OptionCard(
-                icon: Icons.diamond_outlined,
-                title:
-                    'Premium Membership — ₹${AppConstants.monthlyMembershipPriceInr}/month',
-                subtitle:
-                    'Optional monthly plan with ad-free viewing & exclusive series. Cancel anytime.',
-                badge: 'OPTIONAL',
-              ),
-              const SizedBox(height: 14),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.obsidian,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.borderSubtle),
-                ),
-                child: Text(
-                  'Notice: Payments and rewarded ads are intentionally disabled during Phase 1 Foundation so no unverified transactions occur.',
-                  style: Theme.of(sheetContext).textTheme.bodySmall,
-                ),
-              ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       );
     },
   );
@@ -206,56 +330,62 @@ class _OptionCard extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.badge,
+    this.onTap,
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
   final String badge;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.charcoalElevated,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.goldBorder),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: AppColors.goldBright, size: 22),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        title,
-                        style: Theme.of(context).textTheme.titleMedium,
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.charcoalElevated,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.goldBorder),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, color: AppColors.goldBright, size: 22),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      badge,
-                      style: const TextStyle(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.goldBright,
+                      const SizedBox(width: 6),
+                      Text(
+                        badge,
+                        style: const TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.goldBright,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
-              ],
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

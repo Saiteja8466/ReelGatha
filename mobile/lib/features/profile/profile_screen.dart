@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/theme/app_colors.dart';
+import 'package:reelgatha/core/widgets/guest_auth_prompt.dart';
 import 'package:reelgatha/core/widgets/responsive_center.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
 import 'package:reelgatha/features/auth/login_screen.dart';
+import 'package:reelgatha/features/auth/register_screen.dart';
 import 'package:reelgatha/features/history/watch_history_screen.dart';
 import 'package:reelgatha/features/monetization/membership_screen.dart';
 import 'package:reelgatha/features/monetization/payment_status_screen.dart';
@@ -71,8 +73,17 @@ class ProfileScreen extends StatelessWidget {
             actions: [
               IconButton(
                 tooltip: 'Edit Profile',
-                onPressed: () =>
-                    _push(context, EditProfileScreen(appState: appState)),
+                onPressed: () {
+                  if (user.isGuest) {
+                    showGuestAuthPrompt(
+                      context,
+                      appState: appState,
+                      feature: GuestRestrictedFeature.editProfile,
+                    );
+                  } else {
+                    _push(context, EditProfileScreen(appState: appState));
+                  }
+                },
                 icon: const Icon(Icons.edit_outlined),
               ),
             ],
@@ -112,9 +123,45 @@ class ProfileScreen extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                user.fullName,
-                                style: Theme.of(context).textTheme.titleLarge,
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      user.fullName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.titleLarge,
+                                    ),
+                                  ),
+                                  if (user.isGuest) ...[
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.goldSurface,
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                        border: Border.all(
+                                          color: AppColors.goldBorder,
+                                        ),
+                                      ),
+                                      child: const Text(
+                                        'GUEST MODE',
+                                        style: TextStyle(
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.goldBright,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                               const SizedBox(height: 2),
                               Text(
@@ -129,7 +176,7 @@ class ProfileScreen extends StatelessWidget {
                     const SizedBox(height: 14),
                     Row(
                       children: [
-                        if (user.isGuest)
+                        if (user.isGuest) ...[
                           Expanded(
                             child: ElevatedButton(
                               onPressed: () => _push(
@@ -139,10 +186,23 @@ class ProfileScreen extends StatelessWidget {
                                   popOnSuccess: true,
                                 ),
                               ),
-                              child: const Text('Sign In / Register'),
+                              child: const Text('Login'),
                             ),
-                          )
-                        else ...[
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () => _push(
+                                context,
+                                RegisterScreen(
+                                  appState: appState,
+                                  popOnSuccess: true,
+                                ),
+                              ),
+                              child: const Text('Create Account'),
+                            ),
+                          ),
+                        ] else ...[
                           Expanded(
                             child: OutlinedButton(
                               onPressed: () => _push(
@@ -191,7 +251,9 @@ class ProfileScreen extends StatelessWidget {
               _ProfileMenuTile(
                 icon: Icons.history_rounded,
                 title: 'Watch History',
-                subtitle: '${appState.watchHistory.length} dramas watched',
+                subtitle: user.isGuest
+                    ? 'Sign in required for personal watch history'
+                    : '${appState.watchHistory.length} dramas watched',
                 onTap: () =>
                     _push(context, WatchHistoryScreen(appState: appState)),
               ),
@@ -199,7 +261,9 @@ class ProfileScreen extends StatelessWidget {
                 _ProfileMenuTile(
                   icon: Icons.bookmark_rounded,
                   title: 'My Watchlist',
-                  subtitle: '${appState.watchlistSeries.length} saved series',
+                  subtitle: user.isGuest
+                      ? 'Sign in required to save and sync series'
+                      : '${appState.watchlistSeries.length} saved series',
                   onTap: onOpenWatchlistTab!,
                 ),
               _ProfileMenuTile(
@@ -236,7 +300,9 @@ class ProfileScreen extends StatelessWidget {
               _ProfileMenuTile(
                 icon: Icons.receipt_long_rounded,
                 title: 'Purchase History',
-                subtitle: 'View ₹2 series unlocks & subscription receipts',
+                subtitle: user.isGuest
+                    ? 'Sign in required to view verified purchases'
+                    : 'View ₹2 series unlocks & subscription receipts',
                 onTap: () =>
                     _push(context, PurchaseHistoryScreen(appState: appState)),
               ),

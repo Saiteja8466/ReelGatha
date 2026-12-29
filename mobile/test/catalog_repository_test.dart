@@ -110,11 +110,51 @@ void main() {
       expect(page4.hasMore, isFalse);
     });
 
-    test('watchlist toggle, likes, creator follows, and genre filter work', () {
+    test('guest mode blocks account watchlist/history/profile and creates no fake session', () async {
+      appState.enterGuestMode();
+      expect(appState.isGuest, isTrue);
+      expect(appState.isGuestSession, isTrue);
+      expect(appState.watchlistSeries, isEmpty);
+      expect(appState.watchHistory, isEmpty);
+      expect(appState.transactions, isEmpty);
+
+      expect(appState.toggleWatchlist('series_monsoon_contract'), isFalse);
+      expect(appState.isInWatchlist('series_monsoon_contract'), isFalse);
+
+      appState.recordWatchProgress(
+        seriesId: 'series_hyderabad_heir',
+        episodeNumber: 2,
+        progressSeconds: 20,
+        durationSeconds: 90,
+      );
+      expect(appState.watchHistory, isEmpty);
+
+      appState.updateUserProfile(fullName: 'Fake Name');
+      expect(appState.userProfile.fullName, 'Guest Viewer');
+      expect(appState.userProfile.isGuest, isTrue);
+
+      // Re-hydrating must never restore a fake authenticated session.
+      final fresh = ReelGathaAppState(
+        repository: repository,
+        storage: storage,
+        initialOnboardingComplete: false,
+      );
+      await fresh.hydrate();
+      expect(fresh.isGuest, isTrue);
+      expect(fresh.hasCompletedOnboarding, isFalse);
+      expect(fresh.watchlistSeries, isEmpty);
+      expect(fresh.watchHistory, isEmpty);
+    });
+
+    test('watchlist toggle, likes, creator follows, and genre filter work', () async {
+      await appState.signInPreview(
+        email: 'viewer@reelgatha.in',
+        password: 'password123',
+      );
       const targetId = 'series_monsoon_contract';
       expect(appState.isInWatchlist(targetId), isFalse);
 
-      appState.toggleWatchlist(targetId);
+      expect(appState.toggleWatchlist(targetId), isTrue);
       expect(appState.isInWatchlist(targetId), isTrue);
 
       final series = repository.findSeriesById(targetId)!;
@@ -149,7 +189,11 @@ void main() {
       expect(hindiAudioOnly.every((s) => s.languageCode == 'hi'), isTrue);
     });
 
-    test('watch history individual removal and privacy opt-out work', () {
+    test('watch history individual removal and privacy opt-out work', () async {
+      await appState.signInPreview(
+        email: 'viewer@reelgatha.in',
+        password: 'password123',
+      );
       final initialCount = appState.watchHistory.length;
       expect(initialCount, greaterThan(0));
 
@@ -173,6 +217,10 @@ void main() {
     });
 
     test('persists preferences, likes, follows, history, and tickets across hydration', () async {
+      await appState.signInPreview(
+        email: 'viewer@reelgatha.in',
+        password: 'password123',
+      );
       appState.setLanguage('te');
       appState.toggleWatchlist('series_courtroom_gold');
       appState.toggleLikeSeries('series_courtroom_gold');
@@ -207,6 +255,7 @@ void main() {
       );
       await restored.hydrate();
 
+      expect(restored.isGuest, isFalse);
       expect(restored.languageCode, 'te');
       expect(restored.isInWatchlist('series_courtroom_gold'), isTrue);
       expect(restored.isSeriesLiked('series_courtroom_gold'), isTrue);

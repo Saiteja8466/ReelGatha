@@ -3,6 +3,7 @@ import 'package:reelgatha/app/theme/app_colors.dart';
 import 'package:reelgatha/core/constants/app_strings.dart';
 import 'package:reelgatha/core/widgets/cinematic_empty_state.dart';
 import 'package:reelgatha/core/widgets/drama_poster_art.dart';
+import 'package:reelgatha/core/widgets/guest_auth_prompt.dart';
 import 'package:reelgatha/data/models/series_model.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
 import 'package:reelgatha/features/feed/vertical_feed_screen.dart';
@@ -224,7 +225,13 @@ class _WatchlistView extends StatelessWidget {
           ),
         ],
       ),
-      body: saved.isEmpty
+      body: appState.isGuest
+          ? GuestRestrictedPlaceholder(
+              appState: appState,
+              feature: GuestRestrictedFeature.watchlist,
+              onContinueBrowsing: onExploreTap,
+            )
+          : saved.isEmpty
           ? CinematicEmptyState(
               icon: Icons.bookmark_border_rounded,
               title: 'Your Watchlist is Empty',

@@ -130,9 +130,8 @@ class ReelGathaAppState extends ChangeNotifier {
        monetizationRepository =
            monetizationRepository ?? PreviewMonetizationRepository(),
        _hasCompletedOnboarding = initialOnboardingComplete {
-    _watchHistory = List<WatchProgressModel>.from(
-      this.repository.getContinueWatching(),
-    );
+    // Account-specific watch history and watchlist remain empty in Guest Mode.
+    _watchHistory = <WatchProgressModel>[];
     _notifications = _seedNotifications();
   }
 
@@ -160,10 +159,11 @@ class ReelGathaAppState extends ChangeNotifier {
 
   bool _isHydrated = false;
   bool _hasCompletedOnboarding;
+  bool _isGuestSession = false;
   String _languageCode = 'en';
   String? _selectedGenreId;
   UserProfileModel _userProfile = UserProfileModel.guest;
-  Set<String> _watchlistSeriesIds = <String>{'series_hyderabad_heir'};
+  Set<String> _watchlistSeriesIds = <String>{};
   Set<String> _favouriteGenreIds = <String>{
     'genre_mafia',
     'genre_romance',
@@ -182,14 +182,19 @@ class ReelGathaAppState extends ChangeNotifier {
   // Getters
   bool get isHydrated => _isHydrated;
   bool get hasCompletedOnboarding => _hasCompletedOnboarding;
+  bool get isGuest => _userProfile.isGuest;
+  bool get isAuthenticated => !_userProfile.isGuest;
+  bool get isGuestSession => _isGuestSession && _userProfile.isGuest;
   String get languageCode => _languageCode;
   String? get selectedGenreId => _selectedGenreId;
   UserProfileModel get userProfile => _userProfile;
-  Set<String> get watchlistSeriesIds => Set.unmodifiable(_watchlistSeriesIds);
+  Set<String> get watchlistSeriesIds =>
+      isGuest ? const <String>{} : Set.unmodifiable(_watchlistSeriesIds);
   Set<String> get favouriteGenreIds => Set.unmodifiable(_favouriteGenreIds);
   Set<String> get likedSeriesIds => Set.unmodifiable(_likedSeriesIds);
   Set<String> get followedCreatorIds => Set.unmodifiable(_followedCreatorIds);
-  List<WatchProgressModel> get watchHistory => List.unmodifiable(_watchHistory);
+  List<WatchProgressModel> get watchHistory =>
+      isGuest ? const <WatchProgressModel>[] : List.unmodifiable(_watchHistory);
   List<String> get recentSearches => List.unmodifiable(_recentSearches);
   PlaybackSettingsModel get playbackSettings => _playbackSettings;
   List<NotificationItemModel> get notifications =>
@@ -198,40 +203,17 @@ class ReelGathaAppState extends ChangeNotifier {
       _notifications.where((n) => !n.isRead).length;
   List<SupportTicketModel> get supportTickets =>
       List.unmodifiable(_supportTickets);
-  List<PaymentTransactionModel> get transactions => _transactions;
+  List<PaymentTransactionModel> get transactions =>
+      isGuest ? const <PaymentTransactionModel>[] : _transactions;
 
-  /// Hydrates persisted preferences, watchlist, watch history, and profile.
+  /// Hydrates persisted preferences and any real non-guest session.
+  /// Never restores a fake auth session or exposes account history/watchlist to guests.
   Future<void> hydrate() async {
     if (_isHydrated) return;
 
     final savedLang = await _storage.getString(_keyLanguage);
     if (savedLang != null && AppConstants.supportedLanguages.contains(savedLang)) {
       _languageCode = savedLang;
-    }
-
-    final onboarding = await _storage.getBool(_keyOnboardingDone);
-    if (onboarding != null) {
-      _hasCompletedOnboarding = onboarding;
-    }
-
-    final savedWatchlist = await _storage.getStringList(_keyWatchlist);
-    if (savedWatchlist != null) {
-      _watchlistSeriesIds = savedWatchlist.toSet();
-    }
-
-    final historyRaw = await _storage.getString(_keyWatchHistory);
-    if (historyRaw != null && historyRaw.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(historyRaw) as List<dynamic>;
-        _watchHistory = decoded
-            .map(
-              (item) =>
-                  WatchProgressModel.fromJson(item as Map<String, dynamic>),
-            )
-            .toList();
-      } catch (_) {
-        // Keep default sample watch history if stored payload is malformed.
-      }
     }
 
     final savedSearches = await _storage.getStringList(_keyRecentSearches);
@@ -292,17 +274,36 @@ class ReelGathaAppState extends ChangeNotifier {
     if (userRaw != null && userRaw.isNotEmpty) {
       try {
         final map = jsonDecode(userRaw) as Map<String, dynamic>;
-        _userProfile = UserProfileModel(
-          id: map['id'] as String,
-          fullName: map['fullName'] as String,
-          email: map['email'] as String,
-          phoneNumber: map['phoneNumber'] as String?,
-          avatarIndex: (map['avatarIndex'] as num?)?.toInt() ?? 0,
-          isGuest: (map['isGuest'] as bool?) ?? false,
-        );
+        final restoredGuestFlag = (map['isGuest'] as bool?) ?? true;
+        if (!restoredGuestFlag) {
+          _userProfile = UserProfileModel(
+            id: map['id'] as String,
+            fullName: map['fullName'] as String,
+            email: map['email'] as String,
+            phoneNumber: map['phoneNumber'] as String?,
+            avatarIndex: (map['avatarIndex'] as num?)?.toInt() ?? 0,
+            isGuest: false,
+          );
+          _isGuestSession = false;
+        } else {
+          // Discard any stale guest blob; guests never persist a fake session.
+          await _storage.remove(_keyUserJson);
+        }
       } catch (_) {
         _userProfile = UserProfileModel.guest;
+        await _storage.remove(_keyUserJson);
       }
+    }
+
+    if (isAuthenticated) {
+      final onboarding = await _storage.getBool(_keyOnboardingDone);
+      if (onboarding != null) {
+        _hasCompletedOnboarding = onboarding;
+      }
+      await _loadAuthenticatedAccountData();
+    } else {
+      _watchlistSeriesIds.clear();
+      _watchHistory = <WatchProgressModel>[];
     }
 
     final ticketsRaw = await _storage.getString(_keyTicketsJson);
@@ -335,7 +336,56 @@ class ReelGathaAppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> _loadAuthenticatedAccountData() async {
+    final savedWatchlist = await _storage.getStringList(_keyWatchlist);
+    if (savedWatchlist != null) {
+      _watchlistSeriesIds = savedWatchlist.toSet();
+    } else if (_watchlistSeriesIds.isEmpty) {
+      _watchlistSeriesIds = <String>{'series_hyderabad_heir'};
+    }
+
+    final historyRaw = await _storage.getString(_keyWatchHistory);
+    if (historyRaw != null) {
+      if (historyRaw.isEmpty) {
+        _watchHistory = <WatchProgressModel>[];
+      } else {
+        try {
+          final decoded = jsonDecode(historyRaw) as List<dynamic>;
+          _watchHistory = decoded
+              .map(
+                (item) =>
+                    WatchProgressModel.fromJson(item as Map<String, dynamic>),
+              )
+              .toList();
+        } catch (_) {
+          _watchHistory = List<WatchProgressModel>.from(
+            repository.getContinueWatching(),
+          );
+        }
+      }
+    } else if (_watchHistory.isEmpty) {
+      _watchHistory = List<WatchProgressModel>.from(
+        repository.getContinueWatching(),
+      );
+    }
+  }
+
+  /// Starts a session-only Guest Mode experience without creating a fake account.
+  void enterGuestMode() {
+    _userProfile = UserProfileModel.guest;
+    _isGuestSession = true;
+    _hasCompletedOnboarding = true;
+    _watchlistSeriesIds.clear();
+    _watchHistory = <WatchProgressModel>[];
+    _storage.remove(_keyUserJson);
+    notifyListeners();
+  }
+
   void completeOnboarding() {
+    if (isGuest) {
+      enterGuestMode();
+      return;
+    }
     if (_hasCompletedOnboarding) return;
     _hasCompletedOnboarding = true;
     _storage.setBool(_keyOnboardingDone, true);
@@ -361,31 +411,36 @@ class ReelGathaAppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool isInWatchlist(String seriesId) => _watchlistSeriesIds.contains(seriesId);
+  bool isInWatchlist(String seriesId) =>
+      !isGuest && _watchlistSeriesIds.contains(seriesId);
 
-  void toggleWatchlist(String seriesId) {
+  /// Toggles Watchlist membership for authenticated users; returns false for guests.
+  bool toggleWatchlist(String seriesId) {
+    if (isGuest) return false;
     if (!_watchlistSeriesIds.add(seriesId)) {
       _watchlistSeriesIds.remove(seriesId);
     }
     _storage.setStringList(_keyWatchlist, _watchlistSeriesIds.toList());
     notifyListeners();
+    return true;
   }
 
   WatchProgressModel? latestProgressForSeries(String seriesId) {
+    if (isGuest) return null;
     for (final entry in _watchHistory) {
       if (entry.seriesId == seriesId) return entry;
     }
     return null;
   }
 
-  /// Updates Continue Watching & Watch History whenever an episode is played.
+  /// Updates Continue Watching & Watch History for signed-in users only.
   void recordWatchProgress({
     required String seriesId,
     required int episodeNumber,
     required int progressSeconds,
     required int durationSeconds,
   }) {
-    if (!_playbackSettings.saveWatchHistory) return;
+    if (isGuest || !_playbackSettings.saveWatchHistory) return;
     _watchHistory.removeWhere((item) => item.seriesId == seriesId);
     _watchHistory.insert(
       0,
@@ -402,12 +457,14 @@ class ReelGathaAppState extends ChangeNotifier {
   }
 
   void removeWatchHistoryItem(String seriesId) {
+    if (isGuest) return;
     _watchHistory.removeWhere((item) => item.seriesId == seriesId);
     _persistWatchHistory();
     notifyListeners();
   }
 
   void clearWatchHistory() {
+    if (isGuest) return;
     _watchHistory.clear();
     _persistWatchHistory();
     notifyListeners();
@@ -542,6 +599,7 @@ class ReelGathaAppState extends ChangeNotifier {
     String? phoneNumber,
     int? avatarIndex,
   }) {
+    if (isGuest) return;
     _setUserProfile(
       _userProfile.copyWith(
         fullName: fullName.trim(),
@@ -559,6 +617,10 @@ class ReelGathaAppState extends ChangeNotifier {
       email: email,
       password: password,
     );
+    _isGuestSession = false;
+    _hasCompletedOnboarding = true;
+    await _storage.setBool(_keyOnboardingDone, true);
+    await _loadAuthenticatedAccountData();
     _setUserProfile(profile);
   }
 
@@ -574,29 +636,40 @@ class ReelGathaAppState extends ChangeNotifier {
       phoneNumber: phoneNumber,
       password: password,
     );
+    _isGuestSession = false;
+    _hasCompletedOnboarding = true;
+    await _storage.setBool(_keyOnboardingDone, true);
+    await _loadAuthenticatedAccountData();
     _setUserProfile(profile);
   }
 
   Future<void> signOut() async {
     await authRepository.signOut();
     _userProfile = UserProfileModel.guest;
+    _isGuestSession = true;
+    _watchlistSeriesIds.clear();
+    _watchHistory = <WatchProgressModel>[];
     await _storage.remove(_keyUserJson);
     notifyListeners();
   }
 
   void _setUserProfile(UserProfileModel profile) {
     _userProfile = profile;
-    _storage.setString(
-      _keyUserJson,
-      jsonEncode(<String, dynamic>{
-        'id': profile.id,
-        'fullName': profile.fullName,
-        'email': profile.email,
-        'phoneNumber': profile.phoneNumber,
-        'avatarIndex': profile.avatarIndex,
-        'isGuest': profile.isGuest,
-      }),
-    );
+    if (profile.isGuest) {
+      _storage.remove(_keyUserJson);
+    } else {
+      _storage.setString(
+        _keyUserJson,
+        jsonEncode(<String, dynamic>{
+          'id': profile.id,
+          'fullName': profile.fullName,
+          'email': profile.email,
+          'phoneNumber': profile.phoneNumber,
+          'avatarIndex': profile.avatarIndex,
+          'isGuest': false,
+        }),
+      );
+    }
     notifyListeners();
   }
 
@@ -668,6 +741,7 @@ class ReelGathaAppState extends ChangeNotifier {
       unlockedEpisodeIds: const <String>{},
       purchasedSeriesIds: const <String>{},
       hasActiveMembership: false,
+      isGuest: isGuest,
     );
   }
 
@@ -678,6 +752,7 @@ class ReelGathaAppState extends ChangeNotifier {
   }
 
   List<SeriesModel> get watchlistSeries {
+    if (isGuest) return const <SeriesModel>[];
     return repository
         .getAllSeries()
         .where((s) => _watchlistSeriesIds.contains(s.id))

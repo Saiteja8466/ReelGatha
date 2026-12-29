@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reelgatha/core/constants/app_constants.dart';
 import 'package:reelgatha/data/models/episode_model.dart';
 import 'package:reelgatha/data/models/series_model.dart';
+import 'package:reelgatha/data/repositories/service_contracts.dart';
 import 'package:reelgatha/data/sample/sample_catalog.dart';
 import 'package:reelgatha/domain/monetization/entitlement_evaluator.dart';
 
@@ -123,6 +124,63 @@ void main() {
           hasActiveMembership: true,
         ),
         EpisodeEntitlementStatus.unlockedByMembership,
+      );
+    });
+
+    test('guests can watch free episodes 1-6 and never bypass locked episodes', () async {
+      final streamRepo = PreviewVideoStreamRepository();
+
+      expect(
+        EntitlementEvaluator.evaluate(
+          series: standardSeries,
+          episode: ep1,
+          unlockedEpisodeIds: <String>{ep1.id},
+          purchasedSeriesIds: <String>{standardSeries.id},
+          hasActiveMembership: true,
+          isGuest: true,
+        ),
+        EpisodeEntitlementStatus.free,
+      );
+
+      expect(
+        EntitlementEvaluator.evaluate(
+          series: standardSeries,
+          episode: ep7,
+          unlockedEpisodeIds: <String>{ep7.id},
+          purchasedSeriesIds: <String>{standardSeries.id},
+          hasActiveMembership: true,
+          isGuest: true,
+        ),
+        EpisodeEntitlementStatus.locked,
+      );
+
+      final freeStream = await streamRepo.resolvePlayback(
+        series: standardSeries,
+        episode: ep6,
+        isGuest: true,
+        entitlementStatus: EpisodeEntitlementStatus.free,
+      );
+      expect(freeStream.requiresAuthentication, isFalse);
+      expect(freeStream.accessReason, 'free_episode');
+      expect(freeStream.isCloudflareLive, isFalse);
+
+      await expectLater(
+        streamRepo.resolvePlayback(
+          series: standardSeries,
+          episode: ep7,
+          isGuest: true,
+          entitlementStatus: EpisodeEntitlementStatus.locked,
+        ),
+        throwsStateError,
+      );
+      await expectLater(
+        streamRepo.resolvePlayback(
+          series: standardSeries,
+          episode: ep7,
+          isGuest: true,
+          entitlementStatus: EpisodeEntitlementStatus.unlockedByAd,
+        ),
+        throwsStateError,
       );
     });
   });

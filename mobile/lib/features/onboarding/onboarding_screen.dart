@@ -6,6 +6,7 @@ import 'package:reelgatha/core/widgets/reelgatha_logo.dart';
 import 'package:reelgatha/core/widgets/responsive_center.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
 import 'package:reelgatha/features/auth/login_screen.dart';
+import 'package:reelgatha/features/auth/register_screen.dart';
 import 'package:reelgatha/features/shell/main_shell_screen.dart';
 
 /// 4-step onboarding flow: Welcome, Fair Access, Language Selection, and Genre Interests.
@@ -59,8 +60,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     super.dispose();
   }
 
-  void _finishToShell() {
-    widget.appState.completeOnboarding();
+  void _enterAsGuest() {
+    widget.appState.enterGuestMode();
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => MainShellScreen(appState: widget.appState),
@@ -73,6 +74,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => LoginScreen(appState: widget.appState),
+      ),
+    );
+  }
+
+  void _finishToRegister() {
+    widget.appState.completeOnboarding();
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (_) => RegisterScreen(appState: widget.appState),
       ),
     );
   }
@@ -98,7 +108,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     children: [
                       const Flexible(child: ReelGathaWordmark(markSize: 28)),
                       TextButton(
-                        onPressed: _finishToShell,
+                        onPressed: _enterAsGuest,
                         child: const Text(
                           'Skip',
                           style: TextStyle(color: AppColors.textSecondary),
@@ -259,20 +269,31 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       if (isLast) ...[
                         SizedBox(
                           width: double.infinity,
-                          child: ElevatedButton(
-                            onPressed: _finishToShell,
-                            child: const Text('Get Started Free'),
+                          child: ElevatedButton.icon(
+                            onPressed: _enterAsGuest,
+                            icon: const Icon(Icons.play_arrow_rounded),
+                            label: const Text('Watch as Guest'),
                           ),
                         ),
                         const SizedBox(height: 10),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton(
-                            onPressed: _finishToLogin,
-                            child: const Text('Sign In / Create Account'),
-                          ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton(
+                                onPressed: _finishToLogin,
+                                child: const Text('Login'),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: OutlinedButton(
+                                onPressed: _finishToRegister,
+                                child: const Text('Create Account'),
+                              ),
+                            ),
+                          ],
                         ),
-                      ] else
+                      ] else ...[
                         SizedBox(
                           width: double.infinity,
                           child: ElevatedButton(
@@ -285,6 +306,28 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                             child: const Text('Next'),
                           ),
                         ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: _enterAsGuest,
+                            style: OutlinedButton.styleFrom(
+                              side: const BorderSide(
+                                color: AppColors.goldBorder,
+                              ),
+                            ),
+                            icon: const Icon(
+                              Icons.play_circle_outline_rounded,
+                              color: AppColors.goldBright,
+                              size: 18,
+                            ),
+                            label: const Text(
+                              'Watch as Guest',
+                              style: TextStyle(color: AppColors.goldBright),
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

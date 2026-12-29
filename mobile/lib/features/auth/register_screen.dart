@@ -184,9 +184,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                     const SizedBox(height: 10),
                     OutlinedButton.icon(
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
+                      onPressed: () async {
+                        final ok = await Navigator.of(context).push<bool>(
+                          MaterialPageRoute<bool>(
                             builder: (_) => OtpVerificationScreen(
                               appState: widget.appState,
                               initialTarget: _phoneController.text.isNotEmpty
@@ -196,6 +196,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             ),
                           ),
                         );
+                        if (widget.popOnSuccess &&
+                            (ok == true || widget.appState.isAuthenticated) &&
+                            context.mounted) {
+                          Navigator.of(context).pop(true);
+                        }
                       },
                       icon: const Icon(Icons.verified_outlined, size: 18),
                       label: const Text('Verify Phone / Email via OTP'),

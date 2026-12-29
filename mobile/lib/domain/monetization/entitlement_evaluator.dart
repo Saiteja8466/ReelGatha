@@ -64,13 +64,21 @@ class EntitlementEvaluator {
     required Set<String> unlockedEpisodeIds,
     required Set<String> purchasedSeriesIds,
     required bool hasActiveMembership,
+    bool isGuest = false,
     bool membershipCoversPremiumSeries = true,
     bool membershipCoversPremiumEpisodes = true,
   }) {
-    // 1. Free episodes (first N episodes of any non-premium-only series, or free rule)
+    // 1. Free episodes (first N episodes of any non-premium-only series,
+    // unless marked premiumOnly) are accessible without authentication.
     if (!series.isPremiumOnly &&
+        episode.accessRule != EpisodeAccessRule.premiumOnly &&
         (episode.isFree || episode.episodeNumber <= series.freeEpisodesCount)) {
       return EpisodeEntitlementStatus.free;
+    }
+
+    // Guests cannot claim rewarded-ad unlocks, ₹2 series passes, or memberships.
+    if (isGuest) {
+      return EpisodeEntitlementStatus.locked;
     }
 
     // 2. Active optional membership benefits

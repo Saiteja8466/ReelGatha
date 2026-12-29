@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/theme/app_colors.dart';
 import 'package:reelgatha/core/constants/app_constants.dart';
 import 'package:reelgatha/core/constants/app_strings.dart';
+import 'package:reelgatha/core/widgets/guest_auth_prompt.dart';
 import 'package:reelgatha/core/widgets/responsive_center.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
 import 'package:reelgatha/features/onboarding/onboarding_screen.dart';
@@ -335,9 +336,19 @@ class SettingsScreen extends StatelessWidget {
                 leading: const Icon(Icons.delete_outline_rounded),
                 title: const Text('Clear Watch History'),
                 subtitle: Text(
-                  '${appState.watchHistory.length} items currently saved',
+                  appState.isGuest
+                      ? 'Sign in required to manage account watch history'
+                      : '${appState.watchHistory.length} items currently saved',
                 ),
                 onTap: () {
+                  if (appState.isGuest) {
+                    showGuestAuthPrompt(
+                      context,
+                      appState: appState,
+                      feature: GuestRestrictedFeature.watchHistory,
+                    );
+                    return;
+                  }
                   appState.clearWatchHistory();
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text('Watch history cleared.')),

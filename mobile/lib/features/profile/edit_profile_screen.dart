@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:reelgatha/app/theme/app_colors.dart';
+import 'package:reelgatha/core/widgets/guest_auth_prompt.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
 
 /// Allows editing display name, phone number, and profile avatar color badge.
@@ -45,7 +46,15 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     super.dispose();
   }
 
-  void _save() {
+  Future<void> _save() async {
+    if (widget.appState.isGuest) {
+      final ok = await showGuestAuthPrompt(
+        context,
+        appState: widget.appState,
+        feature: GuestRestrictedFeature.editProfile,
+      );
+      if (!ok || !mounted) return;
+    }
     if (!(_formKey.currentState?.validate() ?? false)) return;
     widget.appState.updateUserProfile(
       fullName: _nameController.text,

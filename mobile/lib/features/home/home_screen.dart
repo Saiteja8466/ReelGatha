@@ -71,7 +71,12 @@ class HomeScreen extends StatelessWidget {
 
     final status = appState.evaluateEpisodeEntitlement(series, target);
     if (!EntitlementEvaluator.isUnlocked(status)) {
-      showUnlockOptionsSheet(context, series: series, episode: target);
+      showUnlockOptionsSheet(
+        context,
+        series: series,
+        episode: target,
+        appState: appState,
+      );
       return;
     }
 
@@ -174,7 +179,8 @@ class HomeScreen extends StatelessWidget {
         final trending = filtered.where((s) => s.isTrending).toList();
         final recentlyAdded = filtered.where((s) => s.isRecentlyAdded).toList();
         final recommended = appState.personalizedRecommendations;
-        final continueWatching = appState.watchHistory;
+        final continueWatching =
+            appState.isGuest ? const <WatchProgressModel>[] : appState.watchHistory;
         final unreadCount = appState.unreadNotificationCount;
 
         String? activeGenreName;
@@ -267,7 +273,9 @@ class HomeScreen extends StatelessWidget {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            '${strings.sampleModeBadge} • ${strings.tagline}',
+                            appState.isGuest
+                                ? 'GUEST MODE • EP 1–6 FREE • ${strings.tagline}'
+                                : '${strings.sampleModeBadge} • ${strings.tagline}',
                             style: const TextStyle(
                               fontSize: 12,
                               color: AppColors.textSecondary,

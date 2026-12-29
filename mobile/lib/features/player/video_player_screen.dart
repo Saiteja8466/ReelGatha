@@ -5,6 +5,7 @@ import 'package:reelgatha/app/theme/app_colors.dart';
 import 'package:reelgatha/core/widgets/cinematic_error_state.dart';
 import 'package:reelgatha/core/widgets/cinematic_loader.dart';
 import 'package:reelgatha/core/widgets/drama_poster_art.dart';
+import 'package:reelgatha/core/widgets/guest_auth_prompt.dart';
 import 'package:reelgatha/data/models/episode_model.dart';
 import 'package:reelgatha/data/models/series_model.dart';
 import 'package:reelgatha/data/repositories/catalog_repository.dart';
@@ -87,8 +88,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       _streamError = null;
     });
     try {
+      final status = widget.appState.evaluateEpisodeEntitlement(
+        widget.series,
+        _currentEpisode,
+      );
       final descriptor = await widget.appState.videoStreamRepository
-          .resolvePlayback(_currentEpisode);
+          .resolvePlayback(
+            series: widget.series,
+            episode: _currentEpisode,
+            isGuest: widget.appState.isGuest,
+            entitlementStatus: status,
+          );
       if (!mounted) return;
       setState(() {
         _playbackDescriptor = descriptor;
@@ -213,7 +223,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     if (!EntitlementEvaluator.isUnlocked(status)) {
       _playbackTicker?.cancel();
       setState(() => _isPlaying = false);
-      showUnlockOptionsSheet(context, series: widget.series, episode: target);
+      showUnlockOptionsSheet(
+        context,
+        series: widget.series,
+        episode: target,
+        appState: widget.appState,
+      );
       return;
     }
 
@@ -608,9 +623,19 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                           ),
                           IconButton(
                             tooltip: 'Save to Watchlist',
-                            onPressed: () => widget.appState.toggleWatchlist(
-                              widget.series.id,
-                            ),
+                            onPressed: () async {
+                              if (widget.appState.isGuest) {
+                                final signedIn = await showGuestAuthPrompt(
+                                  context,
+                                  appState: widget.appState,
+                                  feature: GuestRestrictedFeature.watchlist,
+                                );
+                                if (!signedIn || !context.mounted) return;
+                              }
+                              widget.appState.toggleWatchlist(
+                                widget.series.id,
+                              );
+                            },
                             icon: Icon(
                               inWatchlist
                                   ? Icons.bookmark_rounded
